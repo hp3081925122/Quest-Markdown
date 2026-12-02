@@ -1,0 +1,23 @@
+{
+  "quest_markdown.loading": "Loading Markdown document: %s...",
+  "quest_markdown.missing": "Markdown document not found: %s",
+  "quest_markdown.error": "Failed to load Markdown document (%s): %s",
+  "quest_markdown.edit.insert": "Insert Markdown Document",
+  "quest_markdown.edit.select_title": "Select Markdown Document",
+  "quest_markdown.edit.manual_path": "Enter Document Path...",
+  "quest_markdown.edit.path_title": "Markdown Document Path",
+  "quest_markdown.edit.empty": "No .md files found in the configured docs directory.",
+  "quest_markdown.command.reload": "Reloaded Quest Markdown documents (%s cached entries cleared).",
+  "quest_markdown.formula.button_tooltip": "Formula Helper (LaTeX Templates + Live Preview)",
+  "quest_markdown.formula.button_hint": "Select existing $...$ or $$...$$ to edit directly",
+  "quest_markdown.formula.title": "Formula Helper (Live LaTeX Preview)",
+  "quest_markdown.formula.mode_inline": "Inline $...$",
+  "quest_markdown.formula.mode_block": "Block $$...$$",
+  "quest_markdown.formula.placeholder": "Click templates above, or type / paste a LaTeX formula...",
+  "quest_markdown.formula.preview_label": "Live Preview",
+  "quest_markdown.formula.preview_empty": "Click a template or enter a formula above to preview live",
+  "quest_markdown.formula.preview_error": "Incomplete LaTeX syntax: %s",
+  "quest_markdown.formula.clear": "Clear",
+  "quest_markdown.formula.insert": "Insert (Ctrl+Enter)",
+  "quest_markdown.formula.cancel": "Cancel (Esc)"
+}

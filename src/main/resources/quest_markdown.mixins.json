@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.quest_markdown.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "QuestMixin"
+  ],
+  "client": [
+    "MultilineTextEditorScreenAccessor",
+    "MultilineTextEditorToolbarMixin",
+    "TextFieldAccessor",
+    "ViewQuestPanelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "quest_markdown.loading": "正在加载 Markdown 文档：%s...",
+  "quest_markdown.missing": "未找到 Markdown 文档：%s",
+  "quest_markdown.error": "加载 Markdown 文档失败（%s）：%s",
+  "quest_markdown.edit.insert": "插入 Markdown 文档",
+  "quest_markdown.edit.select_title": "选择 Markdown 文档",
+  "quest_markdown.edit.manual_path": "手动输入文档路径...",
+  "quest_markdown.edit.path_title": "Markdown 文档路径",
+  "quest_markdown.edit.empty": "配置的文档目录中未找到 .md 文件。",
+  "quest_markdown.command.reload": "已重载 Quest Markdown 文档（已清理 %s 条客户端缓存）。",
+  "quest_markdown.formula.button_tooltip": "公式助手（LaTeX 模板 + 实时预览）",
+  "quest_markdown.formula.button_hint": "选中已有 $...$ 或 $$...$$ 公式点击可直接编辑",
+  "quest_markdown.formula.title": "公式助手（LaTeX 实时预览）",
+  "quest_markdown.formula.mode_inline": "行内公式 $...$",
+  "quest_markdown.formula.mode_block": "块级公式 $$...$$",
+  "quest_markdown.formula.placeholder": "点击上方常用模板，或直接输入 / 粘贴 LaTeX 公式...",
+  "quest_markdown.formula.preview_label": "实时预览",
+  "quest_markdown.formula.preview_empty": "在上方点击模板或输入公式，这里将实时显示渲染效果",
+  "quest_markdown.formula.preview_error": "公式语法未完成：%s",
+  "quest_markdown.formula.clear": "清空",
+  "quest_markdown.formula.insert": "插入公式 (Ctrl+Enter)",
+  "quest_markdown.formula.cancel": "取消 (Esc)"
+}

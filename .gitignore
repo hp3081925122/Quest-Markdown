@@ -1,0 +1,24 @@
+# MacOS DS_Store files
+.DS_Store
+
+# Gradle cache & build
+.gradle
+build
+
+# IntelliJ / IDE
+out/
+.idea
+*.iml
+.idea_modules/
+.vscode/
+.eclipse/
+bin/
+
+# JVM crash logs
+hs_err_pid*
+
+# Local dev run directory & temporary files
+run
+runclient-*.log
+dev-libs/
+*.disabled
