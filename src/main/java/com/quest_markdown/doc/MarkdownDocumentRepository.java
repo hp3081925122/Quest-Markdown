@@ -2,7 +2,7 @@ package com.quest_markdown.doc;
 
 import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.config.QuestMarkdownConfig;
-import net.neoforged.fml.loading.FMLPaths;
+import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

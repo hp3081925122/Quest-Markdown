@@ -5,39 +5,118 @@ import com.quest_markdown.client.ClientAssetCache;
 import com.quest_markdown.client.ClientMarkdownCache;
 import com.quest_markdown.doc.MarkdownDocumentRepository;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkEvent;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
 
-// 负责客户端与服务端之间的 Markdown 文档请求、同步、目录列表与重载通知
+// 负责客户端与服务端之间的 Markdown 文档请求、同步、本地资产同步、目录列表与重载通知（Forge 1.20.1 SimpleChannel）
 public final class QuestMarkdownNetwork {
     private static final String PROTOCOL_VERSION = "1";
+    private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            new ResourceLocation(QuestMarkdown.MOD_ID, "main"),
+            () -> PROTOCOL_VERSION,
+            PROTOCOL_VERSION::equals,
+            PROTOCOL_VERSION::equals
+    );
+
+    private static boolean registered = false;
 
     private QuestMarkdownNetwork() {
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar(QuestMarkdown.MOD_ID).versioned(PROTOCOL_VERSION);
-        registrar.playToServer(RequestDocPayload.TYPE, RequestDocPayload.STREAM_CODEC, QuestMarkdownNetwork::handleRequestDoc);
-        registrar.playToClient(SyncDocPayload.TYPE, SyncDocPayload.STREAM_CODEC, QuestMarkdownNetwork::handleSyncDoc);
-        registrar.playToServer(RequestDocListPayload.TYPE, RequestDocListPayload.STREAM_CODEC, QuestMarkdownNetwork::handleRequestDocList);
-        registrar.playToClient(SyncDocListPayload.TYPE, SyncDocListPayload.STREAM_CODEC, QuestMarkdownNetwork::handleSyncDocList);
-        registrar.playToServer(RequestAssetPayload.TYPE, RequestAssetPayload.STREAM_CODEC, QuestMarkdownNetwork::handleRequestAsset);
-        registrar.playToClient(SyncAssetPayload.TYPE, SyncAssetPayload.STREAM_CODEC, QuestMarkdownNetwork::handleSyncAsset);
-        registrar.playToClient(ReloadNoticePayload.TYPE, ReloadNoticePayload.STREAM_CODEC, QuestMarkdownNetwork::handleReloadNotice);
+    public static synchronized void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+        int id = 0;
+
+        CHANNEL.registerMessage(
+                id++,
+                RequestDocPayload.class,
+                RequestDocPayload::encode,
+                RequestDocPayload::decode,
+                QuestMarkdownNetwork::handleRequestDoc,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+        CHANNEL.registerMessage(
+                id++,
+                SyncDocPayload.class,
+                SyncDocPayload::encode,
+                SyncDocPayload::decode,
+                QuestMarkdownNetwork::handleSyncDoc,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+        CHANNEL.registerMessage(
+                id++,
+                RequestDocListPayload.class,
+                RequestDocListPayload::encode,
+                RequestDocListPayload::decode,
+                QuestMarkdownNetwork::handleRequestDocList,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+        CHANNEL.registerMessage(
+                id++,
+                SyncDocListPayload.class,
+                SyncDocListPayload::encode,
+                SyncDocListPayload::decode,
+                QuestMarkdownNetwork::handleSyncDocList,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+        CHANNEL.registerMessage(
+                id++,
+                RequestAssetPayload.class,
+                RequestAssetPayload::encode,
+                RequestAssetPayload::decode,
+                QuestMarkdownNetwork::handleRequestAsset,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+        CHANNEL.registerMessage(
+                id++,
+                SyncAssetPayload.class,
+                SyncAssetPayload::encode,
+                SyncAssetPayload::decode,
+                QuestMarkdownNetwork::handleSyncAsset,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+        CHANNEL.registerMessage(
+                id++,
+                ReloadNoticePayload.class,
+                ReloadNoticePayload::encode,
+                ReloadNoticePayload::decode,
+                QuestMarkdownNetwork::handleReloadNotice,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
     }
 
-    private static void handleRequestDoc(RequestDocPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            if (!(context.player() instanceof ServerPlayer player)) {
+    public static void sendToServer(Object message) {
+        CHANNEL.sendToServer(message);
+    }
+
+    public static void sendToPlayer(ServerPlayer player, Object message) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), message);
+    }
+
+    public static void sendToAll(Object message) {
+        CHANNEL.send(PacketDistributor.ALL.noArg(), message);
+    }
+
+    private static void handleRequestDoc(RequestDocPayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> {
+            ServerPlayer player = ctx.getSender();
+            if (player == null) {
                 return;
             }
             MarkdownDocumentRepository.LoadResult result = MarkdownDocumentRepository.loadDocument(
@@ -45,7 +124,7 @@ public final class QuestMarkdownNetwork {
                     payload.clientLanguage(),
                     payload.knownLastModified()
             );
-            PacketDistributor.sendToPlayer(player, new SyncDocPayload(
+            sendToPlayer(player, new SyncDocPayload(
                     payload.docPath(),
                     payload.clientLanguage(),
                     result.found(),
@@ -55,33 +134,39 @@ public final class QuestMarkdownNetwork {
                     result.errorMessage()
             ));
         });
+        ctx.setPacketHandled(true);
     }
 
-    private static void handleSyncDoc(SyncDocPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> ClientMarkdownCache.onDocumentSynced(payload));
+    private static void handleSyncDoc(SyncDocPayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientMarkdownCache.onDocumentSynced(payload)));
+        ctx.setPacketHandled(true);
     }
 
-    private static void handleRequestDocList(RequestDocListPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            if (!(context.player() instanceof ServerPlayer player)) {
+    private static void handleRequestDocList(RequestDocListPayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> {
+            ServerPlayer player = ctx.getSender();
+            if (player == null) {
                 return;
             }
             List<String> documents = MarkdownDocumentRepository.listDocuments();
-            PacketDistributor.sendToPlayer(player, new SyncDocListPayload(documents));
+            sendToPlayer(player, new SyncDocListPayload(documents));
         });
+        ctx.setPacketHandled(true);
     }
 
-    private static void handleSyncDocList(SyncDocListPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> ClientMarkdownCache.onDocumentListSynced(payload.documents()));
+    private static void handleSyncDocList(SyncDocListPayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientMarkdownCache.onDocumentListSynced(payload.documents())));
+        ctx.setPacketHandled(true);
     }
 
-    private static void handleReloadNotice(ReloadNoticePayload payload, IPayloadContext context) {
-        context.enqueueWork(ClientMarkdownCache::onServerReload);
-    }
-
-    private static void handleRequestAsset(RequestAssetPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            if (!(context.player() instanceof ServerPlayer player)) {
+    private static void handleRequestAsset(RequestAssetPayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> {
+            ServerPlayer player = ctx.getSender();
+            if (player == null) {
                 return;
             }
             MarkdownDocumentRepository.AssetLoadResult result = MarkdownDocumentRepository.loadAsset(
@@ -90,7 +175,7 @@ public final class QuestMarkdownNetwork {
                     payload.clientLanguage(),
                     payload.knownLastModified()
             );
-            PacketDistributor.sendToPlayer(player, new SyncAssetPayload(
+            sendToPlayer(player, new SyncAssetPayload(
                     payload.cacheKey(),
                     payload.assetPath(),
                     result.found(),
@@ -100,36 +185,30 @@ public final class QuestMarkdownNetwork {
                     result.errorMessage()
             ));
         });
+        ctx.setPacketHandled(true);
     }
 
-    private static void handleSyncAsset(SyncAssetPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> ClientAssetCache.onAssetSynced(payload));
+    private static void handleSyncAsset(SyncAssetPayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientAssetCache.onAssetSynced(payload)));
+        ctx.setPacketHandled(true);
     }
 
-    public record RequestDocPayload(
-            String docPath,
-            String clientLanguage,
-            long knownLastModified
-    ) implements CustomPacketPayload {
-        public static final Type<RequestDocPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_doc"));
+    private static void handleReloadNotice(ReloadNoticePayload payload, Supplier<NetworkEvent.Context> ctxSupplier) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientMarkdownCache::onServerReload));
+        ctx.setPacketHandled(true);
+    }
 
-        public static final StreamCodec<FriendlyByteBuf, RequestDocPayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                    buf.writeUtf(payload.docPath, 512);
-                    buf.writeUtf(payload.clientLanguage, 32);
-                    buf.writeLong(payload.knownLastModified);
-                },
-                buf -> new RequestDocPayload(
-                        buf.readUtf(512),
-                        buf.readUtf(32),
-                        buf.readLong()
-                )
-        );
+    public record RequestDocPayload(String docPath, String clientLanguage, long knownLastModified) {
+        public static void encode(RequestDocPayload payload, FriendlyByteBuf buf) {
+            buf.writeUtf(payload.docPath, 512);
+            buf.writeUtf(payload.clientLanguage, 32);
+            buf.writeLong(payload.knownLastModified);
+        }
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static RequestDocPayload decode(FriendlyByteBuf buf) {
+            return new RequestDocPayload(buf.readUtf(512), buf.readUtf(32), buf.readLong());
         }
     }
 
@@ -141,77 +220,54 @@ public final class QuestMarkdownNetwork {
             long lastModified,
             String content,
             String errorMessage
-    ) implements CustomPacketPayload {
-        public static final Type<SyncDocPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_doc"));
+    ) {
+        public static void encode(SyncDocPayload payload, FriendlyByteBuf buf) {
+            buf.writeUtf(payload.docPath, 512);
+            buf.writeUtf(payload.clientLanguage, 32);
+            buf.writeBoolean(payload.found);
+            buf.writeBoolean(payload.unchanged);
+            buf.writeLong(payload.lastModified);
+            buf.writeUtf(payload.content, 1048576);
+            buf.writeUtf(payload.errorMessage, 1024);
+        }
 
-        public static final StreamCodec<FriendlyByteBuf, SyncDocPayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                    buf.writeUtf(payload.docPath, 512);
-                    buf.writeUtf(payload.clientLanguage, 32);
-                    buf.writeBoolean(payload.found);
-                    buf.writeBoolean(payload.unchanged);
-                    buf.writeLong(payload.lastModified);
-                    buf.writeUtf(payload.content, 1048576);
-                    buf.writeUtf(payload.errorMessage, 1024);
-                },
-                buf -> new SyncDocPayload(
-                        buf.readUtf(512),
-                        buf.readUtf(32),
-                        buf.readBoolean(),
-                        buf.readBoolean(),
-                        buf.readLong(),
-                        buf.readUtf(1048576),
-                        buf.readUtf(1024)
-                )
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static SyncDocPayload decode(FriendlyByteBuf buf) {
+            return new SyncDocPayload(
+                    buf.readUtf(512),
+                    buf.readUtf(32),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readLong(),
+                    buf.readUtf(1048576),
+                    buf.readUtf(1024)
+            );
         }
     }
 
-    public record RequestDocListPayload() implements CustomPacketPayload {
-        public static final Type<RequestDocListPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_doc_list"));
+    public record RequestDocListPayload() {
+        public static void encode(RequestDocListPayload payload, FriendlyByteBuf buf) {
+        }
 
-        public static final StreamCodec<FriendlyByteBuf, RequestDocListPayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                },
-                buf -> new RequestDocListPayload()
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static RequestDocListPayload decode(FriendlyByteBuf buf) {
+            return new RequestDocListPayload();
         }
     }
 
-    public record SyncDocListPayload(List<String> documents) implements CustomPacketPayload {
-        public static final Type<SyncDocListPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_doc_list"));
+    public record SyncDocListPayload(List<String> documents) {
+        public static void encode(SyncDocListPayload payload, FriendlyByteBuf buf) {
+            buf.writeVarInt(payload.documents.size());
+            for (String doc : payload.documents) {
+                buf.writeUtf(doc, 512);
+            }
+        }
 
-        public static final StreamCodec<FriendlyByteBuf, SyncDocListPayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                    buf.writeVarInt(payload.documents.size());
-                    for (String doc : payload.documents) {
-                        buf.writeUtf(doc, 512);
-                    }
-                },
-                buf -> {
-                    int count = buf.readVarInt();
-                    List<String> docs = new ArrayList<>(Math.max(0, count));
-                    for (int i = 0; i < count; i++) {
-                        docs.add(buf.readUtf(512));
-                    }
-                    return new SyncDocListPayload(docs);
-                }
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static SyncDocListPayload decode(FriendlyByteBuf buf) {
+            int count = buf.readVarInt();
+            List<String> docs = new ArrayList<>(Math.max(0, count));
+            for (int i = 0; i < count; i++) {
+                docs.add(buf.readUtf(512));
+            }
+            return new SyncDocListPayload(docs);
         }
     }
 
@@ -221,30 +277,23 @@ public final class QuestMarkdownNetwork {
             String docContextPath,
             String clientLanguage,
             long knownLastModified
-    ) implements CustomPacketPayload {
-        public static final Type<RequestAssetPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_asset"));
+    ) {
+        public static void encode(RequestAssetPayload payload, FriendlyByteBuf buf) {
+            buf.writeUtf(payload.cacheKey, 768);
+            buf.writeUtf(payload.assetPath, 512);
+            buf.writeUtf(payload.docContextPath, 512);
+            buf.writeUtf(payload.clientLanguage, 32);
+            buf.writeLong(payload.knownLastModified);
+        }
 
-        public static final StreamCodec<FriendlyByteBuf, RequestAssetPayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                    buf.writeUtf(payload.cacheKey, 768);
-                    buf.writeUtf(payload.assetPath, 512);
-                    buf.writeUtf(payload.docContextPath, 512);
-                    buf.writeUtf(payload.clientLanguage, 32);
-                    buf.writeLong(payload.knownLastModified);
-                },
-                buf -> new RequestAssetPayload(
-                        buf.readUtf(768),
-                        buf.readUtf(512),
-                        buf.readUtf(512),
-                        buf.readUtf(32),
-                        buf.readLong()
-                )
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static RequestAssetPayload decode(FriendlyByteBuf buf) {
+            return new RequestAssetPayload(
+                    buf.readUtf(768),
+                    buf.readUtf(512),
+                    buf.readUtf(512),
+                    buf.readUtf(32),
+                    buf.readLong()
+            );
         }
     }
 
@@ -256,50 +305,36 @@ public final class QuestMarkdownNetwork {
             long lastModified,
             byte[] bytes,
             String errorMessage
-    ) implements CustomPacketPayload {
-        public static final Type<SyncAssetPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_asset"));
+    ) {
+        public static void encode(SyncAssetPayload payload, FriendlyByteBuf buf) {
+            buf.writeUtf(payload.cacheKey, 768);
+            buf.writeUtf(payload.assetPath, 512);
+            buf.writeBoolean(payload.found);
+            buf.writeBoolean(payload.unchanged);
+            buf.writeLong(payload.lastModified);
+            buf.writeByteArray(payload.bytes);
+            buf.writeUtf(payload.errorMessage, 1024);
+        }
 
-        public static final StreamCodec<FriendlyByteBuf, SyncAssetPayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                    buf.writeUtf(payload.cacheKey, 768);
-                    buf.writeUtf(payload.assetPath, 512);
-                    buf.writeBoolean(payload.found);
-                    buf.writeBoolean(payload.unchanged);
-                    buf.writeLong(payload.lastModified);
-                    buf.writeByteArray(payload.bytes);
-                    buf.writeUtf(payload.errorMessage, 1024);
-                },
-                buf -> new SyncAssetPayload(
-                        buf.readUtf(768),
-                        buf.readUtf(512),
-                        buf.readBoolean(),
-                        buf.readBoolean(),
-                        buf.readLong(),
-                        buf.readByteArray(16777216),
-                        buf.readUtf(1024)
-                )
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static SyncAssetPayload decode(FriendlyByteBuf buf) {
+            return new SyncAssetPayload(
+                    buf.readUtf(768),
+                    buf.readUtf(512),
+                    buf.readBoolean(),
+                    buf.readBoolean(),
+                    buf.readLong(),
+                    buf.readByteArray(16777216),
+                    buf.readUtf(1024)
+            );
         }
     }
 
-    public record ReloadNoticePayload() implements CustomPacketPayload {
-        public static final Type<ReloadNoticePayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "reload_notice"));
+    public record ReloadNoticePayload() {
+        public static void encode(ReloadNoticePayload payload, FriendlyByteBuf buf) {
+        }
 
-        public static final StreamCodec<FriendlyByteBuf, ReloadNoticePayload> STREAM_CODEC = StreamCodec.of(
-                (buf, payload) -> {
-                },
-                buf -> new ReloadNoticePayload()
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+        public static ReloadNoticePayload decode(FriendlyByteBuf buf) {
+            return new ReloadNoticePayload();
         }
     }
 }

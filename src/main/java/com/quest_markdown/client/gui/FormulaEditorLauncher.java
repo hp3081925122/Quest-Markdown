@@ -136,7 +136,9 @@ public final class FormulaEditorLauncher {
                     int e = Math.max(s, Math.min(target.end(), oldLine.length()));
                     String updatedLine = oldLine.substring(0, s) + wrapped + oldLine.substring(e);
                     rawLines.set(lineIndex, updatedLine);
-                    quest.setRawDescription(List.copyOf(rawLines));
+                    quest.getRawDescription().clear();
+                    quest.getRawDescription().addAll(rawLines);
+                    quest.clearCachedData();
                     MarkdownEditorActions.syncEditedQuest(quest);
                     viewPanel.refreshWidgets();
                 }

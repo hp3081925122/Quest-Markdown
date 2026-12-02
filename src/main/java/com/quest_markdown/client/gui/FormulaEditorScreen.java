@@ -458,7 +458,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         NativeImage nativeImage = RenderedImageCache.toNativeImage(img);
         DynamicTexture dyn = new DynamicTexture(nativeImage);
         dyn.setFilter(true, false);
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        ResourceLocation id = new ResourceLocation(
                 QuestMarkdown.MOD_ID,
                 "formula_preview/" + PREVIEW_COUNTER.incrementAndGet()
         );

@@ -222,7 +222,7 @@ public final class AnimatedGifCache {
         DynamicTexture texture = new DynamicTexture(nativeImage);
         boolean smoothFilter = Math.max(w, h) >= 64;
         texture.setFilter(smoothFilter, false);
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        ResourceLocation id = new ResourceLocation(
                 QuestMarkdown.MOD_ID,
                 "gif/frame_" + COUNTER.incrementAndGet()
         );

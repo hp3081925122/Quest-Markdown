@@ -90,6 +90,6 @@ public final class MarkdownEditorActions {
     }
 
     public static void syncEditedQuest(Quest quest) {
-        EditObjectMessage.sendToServer(quest);
+        new EditObjectMessage(quest).sendToServer();
     }
 }

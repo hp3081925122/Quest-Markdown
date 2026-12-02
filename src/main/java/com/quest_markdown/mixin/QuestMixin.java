@@ -2,9 +2,8 @@ package com.quest_markdown.mixin;
 
 import com.quest_markdown.doc.QuestAutoWidthAccess;
 import dev.ftb.mods.ftbquests.quest.Quest;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -12,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// 持久化记录本模组自动写入的 min_width 与对应的文档路径签名，避免覆盖作者后续手动修改
+// 持久化记录本模组自动写入的 min_width 与对应的文档路径签名，避免覆盖作者后续手动修改（1.20.1 Forge 版）
 @Mixin(value = Quest.class, remap = false)
 public abstract class QuestMixin implements QuestAutoWidthAccess {
     @Unique
@@ -61,7 +60,7 @@ public abstract class QuestMixin implements QuestAutoWidthAccess {
     }
 
     @Inject(method = "writeData", at = @At("TAIL"))
-    private void quest_markdown$writeAutoWidthData(CompoundTag nbt, HolderLookup.Provider provider, CallbackInfo ci) {
+    private void quest_markdown$writeAutoWidthData(CompoundTag nbt, CallbackInfo ci) {
         if (this.quest_markdown$autoDocs != null && !this.quest_markdown$autoDocs.isEmpty()) {
             nbt.putString(NBT_AUTO_DOCS, this.quest_markdown$autoDocs);
             if (this.quest_markdown$autoWidth > 0) {
@@ -71,19 +70,19 @@ public abstract class QuestMixin implements QuestAutoWidthAccess {
     }
 
     @Inject(method = "readData", at = @At("TAIL"))
-    private void quest_markdown$readAutoWidthData(CompoundTag nbt, HolderLookup.Provider provider, CallbackInfo ci) {
+    private void quest_markdown$readAutoWidthData(CompoundTag nbt, CallbackInfo ci) {
         this.quest_markdown$autoDocs = nbt.getString(NBT_AUTO_DOCS);
         this.quest_markdown$autoWidth = nbt.getInt(NBT_AUTO_WIDTH);
     }
 
     @Inject(method = "writeNetData", at = @At("TAIL"))
-    private void quest_markdown$writeAutoWidthNetData(RegistryFriendlyByteBuf buffer, CallbackInfo ci) {
+    private void quest_markdown$writeAutoWidthNetData(FriendlyByteBuf buffer, CallbackInfo ci) {
         buffer.writeUtf(this.quest_markdown$getAutoDocs(), 1024);
         buffer.writeVarInt(this.quest_markdown$autoWidth);
     }
 
     @Inject(method = "readNetData", at = @At("TAIL"))
-    private void quest_markdown$readAutoWidthNetData(RegistryFriendlyByteBuf buffer, CallbackInfo ci) {
+    private void quest_markdown$readAutoWidthNetData(FriendlyByteBuf buffer, CallbackInfo ci) {
         this.quest_markdown$autoDocs = buffer.readUtf(1024);
         this.quest_markdown$autoWidth = buffer.readVarInt();
     }

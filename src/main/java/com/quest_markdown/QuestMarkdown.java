@@ -7,14 +7,12 @@ import com.quest_markdown.doc.MarkdownDocumentRepository;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
 import org.slf4j.Logger;
 
 @Mod(QuestMarkdown.MOD_ID)
@@ -22,12 +20,12 @@ public final class QuestMarkdown {
     public static final String MOD_ID = "quest_markdown";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public QuestMarkdown(IEventBus modEventBus, ModContainer modContainer) {
-        modContainer.registerConfig(ModConfig.Type.COMMON, QuestMarkdownConfig.SPEC);
-        modContainer.registerConfig(ModConfig.Type.CLIENT, QuestMarkdownClientConfig.SPEC);
-        modEventBus.addListener(QuestMarkdownNetwork::register);
-        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+    public QuestMarkdown() {
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, QuestMarkdownConfig.SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, QuestMarkdownClientConfig.SPEC);
+        QuestMarkdownNetwork.register();
+        MinecraftForge.EVENT_BUS.addListener(this::onServerStarted);
+        MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
     }
 
     private void onServerStarted(ServerStartedEvent event) {
@@ -41,7 +39,7 @@ public final class QuestMarkdown {
                                 .requires(source -> source.hasPermission(2))
                                 .executes(context -> {
                                     MarkdownDocumentRepository.ensureDocsDirectory();
-                                    PacketDistributor.sendToAllPlayers(new QuestMarkdownNetwork.ReloadNoticePayload());
+                                    QuestMarkdownNetwork.sendToAll(new QuestMarkdownNetwork.ReloadNoticePayload());
                                     context.getSource().sendSuccess(
                                             () -> Component.literal("Reloaded Quest Markdown documents."),
                                             true

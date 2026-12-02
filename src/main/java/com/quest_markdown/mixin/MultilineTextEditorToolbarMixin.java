@@ -72,11 +72,12 @@ public abstract class MultilineTextEditorToolbarMixin extends Panel {
         if (this.quest_markdown$formulaButton == null) {
             return;
         }
+        // 1.20.1 中 {} 位于 x=181、撤销位于 x=207：将“∑”置于 x=197 并将撤销按钮向右顺移 16px 到 x=223
         for (Widget widget : this.getWidgets()) {
-            if (widget != this.quest_markdown$formulaButton && widget.posX == 223 && widget.posY == 1) {
-                widget.setPos(239, 1);
+            if (widget != this.quest_markdown$formulaButton && widget.posX == 207 && widget.posY == 1) {
+                widget.setPos(223, 1);
             }
         }
-        this.quest_markdown$formulaButton.setPosAndSize(213, 1, 16, 16);
+        this.quest_markdown$formulaButton.setPosAndSize(197, 1, 16, 16);
     }
 }

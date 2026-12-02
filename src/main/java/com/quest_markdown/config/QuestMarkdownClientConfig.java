@@ -1,6 +1,6 @@
 package com.quest_markdown.config;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 // 客户端渲染配置，支持在平滑系统 TrueType 字体、Uniform 字体与原版像素字体间自由切换
 public final class QuestMarkdownClientConfig {
@@ -10,17 +10,17 @@ public final class QuestMarkdownClientConfig {
         MINECRAFT_DEFAULT
     }
 
-    public static final ModConfigSpec SPEC;
+    public static final ForgeConfigSpec SPEC;
 
-    public static final ModConfigSpec.EnumValue<FontMode> FONT_MODE;
-    public static final ModConfigSpec.ConfigValue<String> CUSTOM_FONT_PATH;
-    public static final ModConfigSpec.ConfigValue<String> CUSTOM_BOLD_FONT_PATH;
-    public static final ModConfigSpec.ConfigValue<String> CUSTOM_MONO_FONT_PATH;
-    public static final ModConfigSpec.DoubleValue SMOOTH_FONT_SIZE;
-    public static final ModConfigSpec.DoubleValue SMOOTH_FONT_OVERSAMPLE;
+    public static final ForgeConfigSpec.EnumValue<FontMode> FONT_MODE;
+    public static final ForgeConfigSpec.ConfigValue<String> CUSTOM_FONT_PATH;
+    public static final ForgeConfigSpec.ConfigValue<String> CUSTOM_BOLD_FONT_PATH;
+    public static final ForgeConfigSpec.ConfigValue<String> CUSTOM_MONO_FONT_PATH;
+    public static final ForgeConfigSpec.DoubleValue SMOOTH_FONT_SIZE;
+    public static final ForgeConfigSpec.DoubleValue SMOOTH_FONT_OVERSAMPLE;
 
     static {
-        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
         builder.push("rendering");
 
         FONT_MODE = builder

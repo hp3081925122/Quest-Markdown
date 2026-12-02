@@ -6,7 +6,6 @@ import com.quest_markdown.client.markdown.MarkdownParser;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.lang.ref.WeakReference;
 import java.util.List;
@@ -61,7 +60,7 @@ public final class ClientMarkdownCache {
         if (shouldRequest && Minecraft.getInstance().getConnection() != null) {
             LAST_REQUEST_TIME.put(key, now);
             long knownLastModified = cached == null ? 0L : cached.lastModified();
-            PacketDistributor.sendToServer(new QuestMarkdownNetwork.RequestDocPayload(docPath, lang, knownLastModified));
+            QuestMarkdownNetwork.sendToServer(new QuestMarkdownNetwork.RequestDocPayload(docPath, lang, knownLastModified));
         }
 
         return cached != null ? cached : CachedDocument.loading();
@@ -70,7 +69,7 @@ public final class ClientMarkdownCache {
     public static void requestDocumentList(Consumer<List<String>> callback) {
         pendingDocListCallback = callback;
         if (Minecraft.getInstance().getConnection() != null) {
-            PacketDistributor.sendToServer(new QuestMarkdownNetwork.RequestDocListPayload());
+            QuestMarkdownNetwork.sendToServer(new QuestMarkdownNetwork.RequestDocListPayload());
         } else {
             callback.accept(List.of());
             pendingDocListCallback = null;

@@ -1,24 +1,24 @@
 package com.quest_markdown.config;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
-// 模组通用配置，控制外部 Markdown 文档目录、多语言回退与大小上限
+// 模组通用配置，控制外部 Markdown 文档目录、多语言回退、大小上限与原生描述公式支持
 public final class QuestMarkdownConfig {
-    public static final ModConfigSpec SPEC;
+    public static final ForgeConfigSpec SPEC;
 
-    public static final ModConfigSpec.ConfigValue<String> DOCS_DIRECTORY;
-    public static final ModConfigSpec.BooleanValue AUTO_CREATE_DOCS_DIRECTORY;
-    public static final ModConfigSpec.BooleanValue ENABLE_LANGUAGE_FALLBACK;
-    public static final ModConfigSpec.IntValue MAX_DOCUMENT_BYTES;
-    public static final ModConfigSpec.IntValue MAX_ASSET_BYTES;
-    public static final ModConfigSpec.BooleanValue ENABLE_MATH_IN_VANILLA_DESCRIPTIONS;
+    public static final ForgeConfigSpec.ConfigValue<String> DOCS_DIRECTORY;
+    public static final ForgeConfigSpec.BooleanValue AUTO_CREATE_DOCS_DIRECTORY;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_LANGUAGE_FALLBACK;
+    public static final ForgeConfigSpec.IntValue MAX_DOCUMENT_BYTES;
+    public static final ForgeConfigSpec.IntValue MAX_ASSET_BYTES;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_MATH_IN_VANILLA_DESCRIPTIONS;
 
-    public static final ModConfigSpec.BooleanValue ENABLE_AUTO_WINDOW_WIDTH;
-    public static final ModConfigSpec.IntValue AUTO_WINDOW_MIN_WIDTH;
-    public static final ModConfigSpec.IntValue AUTO_WINDOW_MAX_WIDTH;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_AUTO_WINDOW_WIDTH;
+    public static final ForgeConfigSpec.IntValue AUTO_WINDOW_MIN_WIDTH;
+    public static final ForgeConfigSpec.IntValue AUTO_WINDOW_MAX_WIDTH;
 
     static {
-        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
         builder.push("documents");
 
         DOCS_DIRECTORY = builder

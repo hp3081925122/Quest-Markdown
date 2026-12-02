@@ -8,16 +8,12 @@ import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.client.gui.font.FontSet;
-import net.minecraft.client.gui.font.providers.FreeTypeUtil;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.fml.loading.FMLPaths;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.MemoryStack;
+import net.minecraftforge.fml.loading.FMLPaths;
+import org.lwjgl.stb.STBTTFontinfo;
+import org.lwjgl.stb.STBTruetype;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.freetype.FT_Face;
-import org.lwjgl.util.freetype.FreeType;
 
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -26,15 +22,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
-// 客户端 Markdown 专用字体管理器：支持按需加载系统高清 TrueType 字体（正文 / 独立粗体 / 等宽代码）
+// 客户端 Markdown 专用字体管理器（1.20.1 STB TrueType 版）：支持按需加载系统高清 TrueType 字体及 .ttc 字体集合（正文 / 独立粗体 / 等宽代码）
 public final class MarkdownFontManager {
-    public static final ResourceLocation UNIFORM_FONT_ID = ResourceLocation.withDefaultNamespace("uniform");
+    public static final ResourceLocation UNIFORM_FONT_ID = new ResourceLocation("minecraft", "uniform");
 
-    private static final ResourceLocation SMOOTH_BODY_ID = ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_body");
-    private static final ResourceLocation SMOOTH_BOLD_ID = ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_bold");
-    private static final ResourceLocation SMOOTH_MONO_ID = ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_mono");
+    private static final ResourceLocation SMOOTH_BODY_ID = new ResourceLocation(QuestMarkdown.MOD_ID, "smooth_body");
+    private static final ResourceLocation SMOOTH_BOLD_ID = new ResourceLocation(QuestMarkdown.MOD_ID, "smooth_bold");
+    private static final ResourceLocation SMOOTH_MONO_ID = new ResourceLocation(QuestMarkdown.MOD_ID, "smooth_mono");
 
     private static final List<String> REGULAR_CANDIDATES = List.of(
             "C:/Windows/Fonts/msyh.ttc",
@@ -125,7 +120,7 @@ public final class MarkdownFontManager {
     public static ResourceLocation activeVanillaFontId() {
         return mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_UNIFORM
                 ? UNIFORM_FONT_ID
-                : ResourceLocation.withDefaultNamespace("default");
+                : new ResourceLocation("minecraft", "default");
     }
 
     public static synchronized void invalidate() {
@@ -219,62 +214,49 @@ public final class MarkdownFontManager {
             float size,
             float oversample
     ) {
-        List<GlyphProvider.Conditional> providers = new ArrayList<>();
+        List<GlyphProvider> providers = new ArrayList<>();
         // 显式提供基础空白字符宽度，避免空格与制表符缺失
-        providers.add(new GlyphProvider.Conditional(
-                new SpaceProvider(Map.of(
-                        (int) ' ', Math.max(2.5F, size * 0.30F),
-                        (int) '\u3000', size * 0.95F,
-                        (int) '\t', Math.max(10.0F, size * 1.2F)
-                )),
-                FontOption.Filter.ALWAYS_PASS
-        ));
+        providers.add(new SpaceProvider(Map.of(
+                (int) ' ', Math.max(2.5F, size * 0.30F),
+                (int) '\u3000', size * 0.95F,
+                (int) '\t', Math.max(10.0F, size * 1.2F)
+        )));
 
         int loaded = 0;
         for (Path path : fontPaths) {
             GlyphProvider provider = loadTrueTypeProvider(path, size, oversample);
             if (provider != null) {
-                providers.add(new GlyphProvider.Conditional(provider, FontOption.Filter.ALWAYS_PASS));
+                providers.add(provider);
                 loaded++;
             }
         }
         if (loaded == 0) {
-            providers.forEach(GlyphProvider.Conditional::close);
+            providers.forEach(GlyphProvider::close);
             return null;
         }
 
         FontSet fontSet = new FontSet(minecraft.getTextureManager(), id);
-        fontSet.reload(providers, Set.of());
+        fontSet.reload(providers);
         return fontSet;
     }
 
     private static GlyphProvider loadTrueTypeProvider(Path path, float size, float oversample) {
         ByteBuffer memory = null;
-        FT_Face face = null;
+        STBTTFontinfo fontInfo = null;
         try (InputStream stream = Files.newInputStream(path)) {
             memory = TextureUtil.readResource(stream);
             memory.flip();
-            synchronized (FreeTypeUtil.LIBRARY_LOCK) {
-                try (MemoryStack stack = MemoryStack.stackPush()) {
-                    PointerBuffer pointer = stack.mallocPointer(1);
-                    FreeTypeUtil.assertError(
-                            FreeType.FT_New_Memory_Face(FreeTypeUtil.getLibrary(), memory, 0L, pointer),
-                            "Initializing Quest Markdown font face"
-                    );
-                    face = FT_Face.create(pointer.get());
-                }
-                FreeTypeUtil.assertError(
-                        FreeType.FT_Select_Charmap(face, FreeType.FT_ENCODING_UNICODE),
-                        "Selecting unicode charmap for Quest Markdown font"
-                );
-                return new TrueTypeGlyphProvider(memory, face, size, oversample, 0.0F, 0.0F, "");
+            fontInfo = STBTTFontinfo.malloc();
+            // 显式获取 TTC 字体集的首个字体偏移量，使 msyh.ttc / msyhbd.ttc 在 1.20.1 STB TrueType 下也能正常加载
+            int fontOffset = STBTruetype.stbtt_GetFontOffsetForIndex(memory, 0);
+            if (fontOffset < 0 || !STBTruetype.stbtt_InitFont(fontInfo, memory, fontOffset)) {
+                throw new IllegalStateException("Invalid TrueType font or TTC collection: " + path);
             }
+            return new TrueTypeGlyphProvider(memory, fontInfo, size, oversample, 0.0F, 0.0F, "");
         } catch (Throwable throwable) {
             QuestMarkdown.LOGGER.warn("Failed to load TrueType font {}: {}", path, throwable.getMessage());
-            if (face != null) {
-                synchronized (FreeTypeUtil.LIBRARY_LOCK) {
-                    FreeType.FT_Done_Face(face);
-                }
+            if (fontInfo != null) {
+                fontInfo.free();
             }
             if (memory != null) {
                 MemoryUtil.memFree(memory);

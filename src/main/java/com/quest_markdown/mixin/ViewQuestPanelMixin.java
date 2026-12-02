@@ -1,7 +1,5 @@
 package com.quest_markdown.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.quest_markdown.client.ClientMarkdownCache;
 import com.quest_markdown.client.MarkdownEditorActions;
 import com.quest_markdown.client.markdown.MarkdownWidgetRenderer;
@@ -26,13 +24,14 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-// 在 ViewQuestPanel 展开渲染外部 Markdown 文档，并在编辑菜单中提供文档插入入口
+// 在 ViewQuestPanel 展开渲染外部 Markdown 文档、支持原生描述行内/块级公式，并在编辑菜单中提供文档插入入口（1.20.1 Forge 标准 Mixin 版）
 @Mixin(value = ViewQuestPanel.class, remap = false)
 public abstract class ViewQuestPanelMixin extends ModalPanel {
     @Shadow
@@ -69,15 +68,15 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
     }
 
     // 当任务未显式设置 min_width（为 0）时使用文档推荐宽度兜底；并对引用 Markdown 的任务限制不超过当前屏幕可用宽度
-    @WrapOperation(
+    @Redirect(
             method = "addWidgets",
             at = @At(
                     value = "INVOKE",
                     target = "Ldev/ftb/mods/ftbquests/quest/Quest;getMinWidth()I"
             )
     )
-    private int quest_markdown$fallback_auto_min_width(Quest targetQuest, Operation<Integer> original) {
-        int configured = original.call(targetQuest);
+    private int quest_markdown$fallback_auto_min_width(Quest targetQuest) {
+        int configured = targetQuest.getMinWidth();
         int effective = configured > 0
                 ? configured
                 : QuestAutoWidthHelper.resolveRuntimeFallbackWidth(targetQuest, (ViewQuestPanel) (Object) this);
@@ -91,7 +90,7 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
     }
 
     // 记录当前正在构建的描述行索引，便于获取未经过 FTB TextComponentParser 解析的原始描述文本
-    @WrapOperation(
+    @Redirect(
             method = "addDescriptionText",
             at = @At(
                     value = "INVOKE",
@@ -99,13 +98,13 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
                     ordinal = 1
             )
     )
-    private Object quest_markdown$capture_description_line_index(List<?> list, int index, Operation<Object> original) {
+    private Object quest_markdown$capture_description_line_index(List<?> list, int index) {
         this.quest_markdown$currentDescLineIndex = index;
-        return original.call(list, index);
+        return list.get(index);
     }
 
-    // 拦截普通描述文本加入 panelText 的操作，将 {quest_markdown:...} 展开为完整 Markdown 控件序列
-    @WrapOperation(
+    // 拦截普通描述文本加入 panelText 的操作，将 {quest_markdown:...} 展开为完整 Markdown 控件序列，并支持原生描述行内/块级公式
+    @Redirect(
             method = "addDescriptionText",
             at = @At(
                     value = "INVOKE",
@@ -113,18 +112,14 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
                     ordinal = 2
             )
     )
-    private void quest_markdown$render_external_markdown(
-            BlankPanel targetPanel,
-            Widget widget,
-            Operation<Void> original
-    ) {
+    private void quest_markdown$render_external_markdown(BlankPanel targetPanel, Widget widget) {
         if (!(widget instanceof TextField textField)) {
-            original.call(targetPanel, widget);
+            targetPanel.add(widget);
             return;
         }
         Component rawComponent = ((TextFieldAccessor) textField).quest_markdown$getRawText();
         if (rawComponent == null) {
-            original.call(targetPanel, widget);
+            targetPanel.add(widget);
             return;
         }
 
@@ -163,7 +158,7 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
                     return;
                 }
             }
-            original.call(targetPanel, widget);
+            targetPanel.add(widget);
             return;
         }
 
@@ -174,41 +169,37 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
         switch (doc.status()) {
             case READY -> {
                 if (doc.blocks().isEmpty()) {
-                    original.call(targetPanel, widget);
+                    targetPanel.add(widget);
                 } else {
                     MarkdownWidgetRenderer.appendBlocks(targetPanel, doc.blocks(), this.panelText.getWidth(), docPath);
                 }
             }
             case LOADING -> {
                 textField.setText(Component.translatable("quest_markdown.loading", docPath).withStyle(ChatFormatting.GRAY));
-                original.call(targetPanel, textField);
+                targetPanel.add(textField);
             }
             case MISSING -> {
                 textField.setText(Component.translatable("quest_markdown.missing", docPath).withStyle(ChatFormatting.RED));
-                original.call(targetPanel, textField);
+                targetPanel.add(textField);
             }
             case ERROR -> {
                 textField.setText(Component.translatable("quest_markdown.error", docPath, doc.errorMessage()).withStyle(ChatFormatting.RED));
-                original.call(targetPanel, textField);
+                targetPanel.add(textField);
             }
         }
     }
 
     // 在编辑按钮右键菜单中追加“插入 Markdown 文档”入口
-    @WrapOperation(
+    @Redirect(
             method = "openEditButtonContextMenu",
             at = @At(
                     value = "INVOKE",
                     target = "Ldev/ftb/mods/ftblibrary/ui/BaseScreen;openContextMenu(Ljava/util/List;)Ldev/ftb/mods/ftblibrary/ui/ContextMenu;"
             )
     )
-    private ContextMenu quest_markdown$add_insert_markdown_menu(
-            BaseScreen screen,
-            List<ContextMenuItem> menuItems,
-            Operation<ContextMenu> original
-    ) {
+    private ContextMenu quest_markdown$add_insert_markdown_menu(BaseScreen screen, List<ContextMenuItem> menuItems) {
         MarkdownEditorActions.addInsertMenuItem((ViewQuestPanel) (Object) this, menuItems, this::quest_markdown$appendMarkdownTag);
-        return original.call(screen, menuItems);
+        return screen.openContextMenu(menuItems);
     }
 
     @Unique
@@ -218,7 +209,9 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
         }
         List<String> description = new ArrayList<>(this.quest.getRawDescription());
         this.appendToPage(description, List.of(tagLine), this.getCurrentPage());
-        this.quest.setRawDescription(List.copyOf(description));
+        this.quest.getRawDescription().clear();
+        this.quest.getRawDescription().addAll(description);
+        this.quest.clearCachedData();
         MarkdownEditorActions.syncEditedQuest(this.quest);
         this.refreshWidgets();
     }

@@ -479,7 +479,7 @@ public final class FormulaParamModal extends ModalPanel {
         NativeImage nativeImage = RenderedImageCache.toNativeImage(img);
         DynamicTexture dyn = new DynamicTexture(nativeImage);
         dyn.setFilter(true, false);
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        ResourceLocation id = new ResourceLocation(
                 QuestMarkdown.MOD_ID,
                 "formula_param_preview/" + MODAL_PREVIEW_COUNTER.incrementAndGet()
         );

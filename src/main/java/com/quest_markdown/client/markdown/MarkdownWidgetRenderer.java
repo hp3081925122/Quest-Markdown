@@ -318,7 +318,7 @@ public final class MarkdownWidgetRenderer {
 
         if (!MarkdownFontManager.isSmoothActive()) {
             ResourceLocation vanillaFont = MarkdownFontManager.activeVanillaFontId();
-            if (!ResourceLocation.withDefaultNamespace("default").equals(vanillaFont)) {
+            if (!new ResourceLocation("minecraft", "default").equals(vanillaFont)) {
                 style = style.withFont(vanillaFont);
             }
         }
@@ -1390,14 +1390,14 @@ public final class MarkdownWidgetRenderer {
             boolean hasExt = lowerPath.endsWith(".png") || lowerPath.endsWith(".gif")
                     || lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg");
             if (!hasExt) {
-                candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), path + ".png"));
-                candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), path + ".gif"));
+                candidates.add(new ResourceLocation(direct.getNamespace(), path + ".png"));
+                candidates.add(new ResourceLocation(direct.getNamespace(), path + ".gif"));
             }
             if (!path.startsWith("textures/")) {
-                candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path));
+                candidates.add(new ResourceLocation(direct.getNamespace(), "textures/" + path));
                 if (!hasExt) {
-                    candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path + ".png"));
-                    candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path + ".gif"));
+                    candidates.add(new ResourceLocation(direct.getNamespace(), "textures/" + path + ".png"));
+                    candidates.add(new ResourceLocation(direct.getNamespace(), "textures/" + path + ".gif"));
                 }
             }
 
