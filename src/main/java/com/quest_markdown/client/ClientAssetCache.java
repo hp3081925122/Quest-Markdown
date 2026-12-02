@@ -4,7 +4,7 @@ import com.quest_markdown.client.markdown.AnimatedGifCache;
 import com.quest_markdown.client.markdown.RenderedImageCache;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
@@ -54,7 +54,7 @@ public final class ClientAssetCache {
         if (shouldRequest && Minecraft.getInstance().getConnection() != null) {
             LAST_REQUEST_TIME.put(cacheKey, now);
             long knownLastModified = existing != null ? existing.lastModified() : 0L;
-            PacketDistributor.sendToServer(new QuestMarkdownNetwork.RequestAssetPayload(
+            ClientPacketDistributor.sendToServer(new QuestMarkdownNetwork.RequestAssetPayload(
                     cacheKey,
                     relativeAssetPath,
                     safeDoc,

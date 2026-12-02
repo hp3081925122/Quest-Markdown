@@ -10,7 +10,7 @@
   "quest_markdown.command.reload": "已重载 Quest Markdown 文档（已清理 %s 条客户端缓存）。",
   "quest_markdown.formula.button_tooltip": "公式助手（填参模板 + 实时预览）",
   "quest_markdown.formula.button_hint": "将光标放在已有公式内或选中公式点此可直接二次编辑",
-  "quest_markdown.formula.title": "公式助手（LaTeX 实时预览）",
+  "quest_markdown.formula.title": "公式助手 (LaTeX 实时预览)",
   "quest_markdown.formula.mode_inline": "行内公式 $...$",
   "quest_markdown.formula.mode_block": "块级公式 $$...$$",
   "quest_markdown.formula.placeholder": "点击上方蓝色模板弹窗填数，或直接输入 / 粘贴 LaTeX 公式...",

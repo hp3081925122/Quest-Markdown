@@ -8,10 +8,14 @@ import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GlyphSource;
 import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.client.gui.font.FontSet;
+import net.minecraft.client.gui.font.GlyphStitcher;
+import net.minecraft.client.gui.font.glyphs.EffectGlyph;
 import net.minecraft.client.gui.font.providers.FreeTypeUtil;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.resources.Identifier;
 import net.neoforged.fml.loading.FMLPaths;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -30,11 +34,11 @@ import java.util.Set;
 
 // 客户端 Markdown 专用字体管理器：支持按需加载系统高清 TrueType 字体（正文 / 独立粗体 / 等宽代码）
 public final class MarkdownFontManager {
-    public static final ResourceLocation UNIFORM_FONT_ID = ResourceLocation.withDefaultNamespace("uniform");
+    public static final Identifier UNIFORM_FONT_ID = Identifier.withDefaultNamespace("uniform");
 
-    private static final ResourceLocation SMOOTH_BODY_ID = ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_body");
-    private static final ResourceLocation SMOOTH_BOLD_ID = ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_bold");
-    private static final ResourceLocation SMOOTH_MONO_ID = ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_mono");
+    private static final Identifier SMOOTH_BODY_ID = Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_body");
+    private static final Identifier SMOOTH_BOLD_ID = Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_bold");
+    private static final Identifier SMOOTH_MONO_ID = Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_mono");
 
     private static final List<String> REGULAR_CANDIDATES = List.of(
             "C:/Windows/Fonts/msyh.ttc",
@@ -122,10 +126,10 @@ public final class MarkdownFontManager {
         return bodyFont();
     }
 
-    public static ResourceLocation activeVanillaFontId() {
+    public static Identifier activeVanillaFontId() {
         return mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_UNIFORM
                 ? UNIFORM_FONT_ID
-                : ResourceLocation.withDefaultNamespace("default");
+                : Identifier.withDefaultNamespace("default");
     }
 
     public static synchronized void invalidate() {
@@ -168,7 +172,7 @@ public final class MarkdownFontManager {
         if (bodyFontSet == null) {
             return;
         }
-        smoothBodyFont = new Font(id -> bodyFontSet, false);
+        smoothBodyFont = createFont(bodyFontSet);
 
         if (boldPath != null) {
             List<Path> boldChain = new ArrayList<>();
@@ -178,7 +182,7 @@ public final class MarkdownFontManager {
             }
             boldFontSet = createFontSet(minecraft, SMOOTH_BOLD_ID, boldChain, fontSize, oversample);
             if (boldFontSet != null) {
-                smoothBoldFont = new Font(id -> boldFontSet, false);
+                smoothBoldFont = createFont(boldFontSet);
                 hasDedicatedBoldFace = true;
             }
         }
@@ -195,7 +199,7 @@ public final class MarkdownFontManager {
             }
             monoFontSet = createFontSet(minecraft, SMOOTH_MONO_ID, monoChain, fontSize * 0.94F, oversample);
             if (monoFontSet != null) {
-                smoothMonoFont = new Font(id -> monoFontSet, false);
+                smoothMonoFont = createFont(monoFontSet);
             }
         }
         if (smoothMonoFont == null) {
@@ -212,9 +216,23 @@ public final class MarkdownFontManager {
         );
     }
 
+    private static Font createFont(FontSet fontSet) {
+        return new Font(new Font.Provider() {
+            @Override
+            public GlyphSource glyphs(FontDescription description) {
+                return fontSet.source(false);
+            }
+
+            @Override
+            public EffectGlyph effect() {
+                return fontSet.whiteGlyph();
+            }
+        });
+    }
+
     private static FontSet createFontSet(
             Minecraft minecraft,
-            ResourceLocation id,
+            Identifier id,
             List<Path> fontPaths,
             float size,
             float oversample
@@ -243,7 +261,7 @@ public final class MarkdownFontManager {
             return null;
         }
 
-        FontSet fontSet = new FontSet(minecraft.getTextureManager(), id);
+        FontSet fontSet = new FontSet(new GlyphStitcher(minecraft.getTextureManager(), id));
         fontSet.reload(providers, Set.of());
         return fontSet;
     }
@@ -253,7 +271,10 @@ public final class MarkdownFontManager {
         FT_Face face = null;
         try (InputStream stream = Files.newInputStream(path)) {
             memory = TextureUtil.readResource(stream);
-            memory.flip();
+            // 26.1.2 中 TextureUtil.readResource 内部已执行 flip()，仅在未 flip 时才翻转，避免 limit 归零
+            if (memory.position() > 0) {
+                memory.flip();
+            }
             synchronized (FreeTypeUtil.LIBRARY_LOCK) {
                 try (MemoryStack stack = MemoryStack.stackPush()) {
                     PointerBuffer pointer = stack.mallocPointer(1);

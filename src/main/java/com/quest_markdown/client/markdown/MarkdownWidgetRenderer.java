@@ -1,35 +1,36 @@
 package com.quest_markdown.client.markdown;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.quest_markdown.client.ClientAssetCache;
 import com.quest_markdown.client.gui.FormulaEditorLauncher;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
+import dev.ftb.mods.ftblibrary.client.gui.input.MouseButton;
+import dev.ftb.mods.ftblibrary.client.gui.theme.Theme;
+import dev.ftb.mods.ftblibrary.client.gui.widget.BaseScreen;
+import dev.ftb.mods.ftblibrary.client.gui.widget.ContextMenuItem;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Panel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.TextField;
+import dev.ftb.mods.ftblibrary.client.gui.widget.VerticalSpaceWidget;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Widget;
+import dev.ftb.mods.ftblibrary.client.icon.IconHelper;
 import dev.ftb.mods.ftblibrary.icon.Icon;
 import dev.ftb.mods.ftblibrary.icon.Icons;
 import dev.ftb.mods.ftblibrary.icon.ItemIcon;
-import dev.ftb.mods.ftblibrary.ui.BaseScreen;
-import dev.ftb.mods.ftblibrary.ui.ContextMenuItem;
-import dev.ftb.mods.ftblibrary.ui.Panel;
-import dev.ftb.mods.ftblibrary.ui.TextField;
-import dev.ftb.mods.ftblibrary.ui.Theme;
-import dev.ftb.mods.ftblibrary.ui.VerticalSpaceWidget;
-import dev.ftb.mods.ftblibrary.ui.Widget;
-import dev.ftb.mods.ftblibrary.ui.input.MouseButton;
 import dev.ftb.mods.ftblibrary.util.TooltipList;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
@@ -257,7 +258,7 @@ public final class MarkdownWidgetRenderer {
                     Icons.SETTINGS,
                     b -> {
                         editDelegate.setPosAndSize(owner.posX, owner.posY, owner.width, owner.height);
-                        editDelegate.updateMouseOver(owner.getMouseX(), owner.getMouseY());
+                        editDelegate.updateMouseOver(editDelegate.getX() + 1, editDelegate.getY() + 1);
                         editDelegate.mouseDoubleClicked(MouseButton.LEFT);
                     }
             ));
@@ -317,9 +318,9 @@ public final class MarkdownWidgetRenderer {
                 .withUnderlined(run.underlined() || run.linkUrl() != null);
 
         if (!MarkdownFontManager.isSmoothActive()) {
-            ResourceLocation vanillaFont = MarkdownFontManager.activeVanillaFontId();
-            if (!ResourceLocation.withDefaultNamespace("default").equals(vanillaFont)) {
-                style = style.withFont(vanillaFont);
+            Identifier vanillaFont = MarkdownFontManager.activeVanillaFontId();
+            if (!Identifier.withDefaultNamespace("default").equals(vanillaFont)) {
+                style = style.withFont(new FontDescription.Resource(vanillaFont));
             }
         }
 
@@ -588,7 +589,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         void draw(
-                GuiGraphics graphics,
+                GuiGraphicsExtractor graphics,
                 float originX,
                 float originY,
                 float boxWidth,
@@ -601,9 +602,9 @@ public final class MarkdownWidgetRenderer {
         ) {
             boolean scaled = Math.abs(scale - 1.0F) > 0.001F;
             if (scaled) {
-                graphics.pose().pushPose();
-                graphics.pose().translate(originX, originY, 0.0F);
-                graphics.pose().scale(scale, scale, 1.0F);
+                graphics.pose().pushMatrix();
+                graphics.pose().translate(originX, originY);
+                graphics.pose().scale(scale, scale);
             }
 
             float localMouseX = scaled ? (mouseX - originX) / scale : (mouseX - originX);
@@ -632,19 +633,17 @@ public final class MarkdownWidgetRenderer {
                         int drawH = Math.max(1, Math.round(seg.mathDrawH()));
                         int drawX = Math.round(sx + 2.0F);
                         int drawY = Math.round(drawBaseY + curLineY + (lh - drawH) / 2.0F);
-                        RenderSystem.enableBlend();
                         graphics.blit(
+                                RenderPipelines.GUI_TEXTURED,
                                 tex.textureId(),
                                 drawX,
                                 drawY,
+                                0.0F,
+                                0.0F,
                                 drawW,
                                 drawH,
-                                0.0F,
-                                0.0F,
-                                tex.pixelWidth(),
-                                tex.pixelHeight(),
-                                tex.pixelWidth(),
-                                tex.pixelHeight()
+                                drawW,
+                                drawH
                         );
                         continue;
                     }
@@ -666,7 +665,7 @@ public final class MarkdownWidgetRenderer {
                         graphics.fill(px1, py2 - 1, px2, py2, CODE_PILL_BORDER);
                         graphics.fill(px1, py1, px1 + 1, py2, CODE_PILL_BORDER);
                         graphics.fill(px2 - 1, py1, px2, py2, CODE_PILL_BORDER);
-                        graphics.drawString(
+                        graphics.text(
                                 piece.font(),
                                 piece.component(),
                                 Math.round(sx + CODE_PILL_MARGIN_X + CODE_PILL_PAD_X),
@@ -675,7 +674,7 @@ public final class MarkdownWidgetRenderer {
                                 false
                         );
                     } else {
-                        graphics.drawString(
+                        graphics.text(
                                 piece.font(),
                                 piece.component(),
                                 Math.round(sx),
@@ -689,7 +688,7 @@ public final class MarkdownWidgetRenderer {
             }
 
             if (scaled) {
-                graphics.pose().popPose();
+                graphics.pose().popMatrix();
             }
         }
 
@@ -762,7 +761,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             if (editContext != null && editContext.canEdit() && isMouseOver()) {
                 graphics.fill(x - 2, y - 1, x + w + 2, y + h + 1, 0x2258A6FF);
             }
@@ -835,7 +834,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             layout.draw(graphics, x, y, w, scale, MarkdownBlock.Alignment.LEFT, HEADING_TEXT_COLOR, true, getMouseX(), getMouseY());
             if (drawDivider) {
                 int lineY = y + textBlockHeight + 3;
@@ -862,9 +861,9 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             Font font = MarkdownFontManager.bodyFont();
-            graphics.drawString(font, marker, x + indentPx, y + 1, 0xFF8B9BB4, false);
+            graphics.text(font, marker, x + indentPx, y + 1, 0xFF8B9BB4, false);
             layout.draw(
                     graphics,
                     x + indentPx + MARKER_GAP,
@@ -909,7 +908,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             int lineY = y + h / 2;
             graphics.fill(x, lineY, x + w, lineY + 1, color);
         }
@@ -936,7 +935,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0x441E2836);
             graphics.fill(x, y, x + 3, y + h, 0xDD4C9AFF);
             int curY = y + PAD_Y;
@@ -985,7 +984,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0xCC161B22);
             graphics.fill(x, y, x + w, y + 1, 0x993B434F);
             graphics.fill(x, y + h - 1, x + w, y + h, 0x993B434F);
@@ -995,11 +994,11 @@ public final class MarkdownWidgetRenderer {
             Font font = MarkdownFontManager.monoFont();
             if (!language.isEmpty()) {
                 int lw = font.width(language);
-                graphics.drawString(font, language, x + w - lw - 6, y + 3, 0x887D8590, false);
+                graphics.text(font, language, x + w - lw - 6, y + 3, 0x887D8590, false);
             }
             int drawY = y + PAD_Y;
             for (String line : wrappedLines) {
-                graphics.drawString(font, line, x + PAD_X, drawY + 1, 0xFFD8DEE9, false);
+                graphics.text(font, line, x + PAD_X, drawY + 1, 0xFFD8DEE9, false);
                 drawY += CODE_LINE_HEIGHT;
             }
         }
@@ -1046,7 +1045,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             boolean editableHover = editContext != null && editContext.canEdit() && isMouseOver();
             int border = editableHover ? 0xCC58A6FF : 0x663B434F;
             graphics.fill(x, y, x + w, y + h, editableHover ? 0x881B2534 : 0x66161B22);
@@ -1058,24 +1057,22 @@ public final class MarkdownWidgetRenderer {
             if (texture.isReady()) {
                 int drawX = x + Math.max(PAD_X, (w - drawWidth) / 2);
                 int drawY = y + Math.max(PAD_Y, (h - drawHeight) / 2);
-                RenderSystem.enableBlend();
                 graphics.blit(
+                        RenderPipelines.GUI_TEXTURED,
                         texture.textureId(),
                         drawX,
                         drawY,
+                        0.0F,
+                        0.0F,
                         drawWidth,
                         drawHeight,
-                        0.0F,
-                        0.0F,
-                        texture.pixelWidth(),
-                        texture.pixelHeight(),
-                        texture.pixelWidth(),
-                        texture.pixelHeight()
+                        drawWidth,
+                        drawHeight
                 );
             } else {
                 Font font = MarkdownFontManager.monoFont();
-                graphics.drawString(font, "LaTeX Error: " + texture.errorMessage(), x + PAD_X, y + 4, 0xFFFF7B72, false);
-                graphics.drawString(font, fallbackSource, x + PAD_X, y + 16, 0xFFB0BAC5, false);
+                graphics.text(font, "LaTeX Error: " + texture.errorMessage(), x + PAD_X, y + 4, 0xFFFF7B72, false);
+                graphics.text(font, fallbackSource, x + PAD_X, y + 16, 0xFFB0BAC5, false);
             }
         }
 
@@ -1152,7 +1149,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0x55161B22);
             graphics.fill(x, y, x + w, y + 1, 0x773B434F);
             graphics.fill(x, y + h - 1, x + w, y + h, 0x773B434F);
@@ -1162,25 +1159,23 @@ public final class MarkdownWidgetRenderer {
             if (texture.isReady()) {
                 int drawX = x + Math.max(PAD_X, (w - drawWidth) / 2);
                 int drawY = y + Math.max(PAD_Y, (h - drawHeight) / 2);
-                RenderSystem.enableBlend();
                 graphics.blit(
+                        RenderPipelines.GUI_TEXTURED,
                         texture.textureId(),
                         drawX,
                         drawY,
+                        0.0F,
+                        0.0F,
                         drawWidth,
                         drawHeight,
-                        0.0F,
-                        0.0F,
-                        texture.pixelWidth(),
-                        texture.pixelHeight(),
-                        texture.pixelWidth(),
-                        texture.pixelHeight()
+                        drawWidth,
+                        drawHeight
                 );
             } else {
                 Font font = MarkdownFontManager.monoFont();
                 int drawY = y + PAD_Y;
                 for (String line : fallbackLines) {
-                    graphics.drawString(font, line, x + PAD_X, drawY + 1, 0xFFD8DEE9, false);
+                    graphics.text(font, line, x + PAD_X, drawY + 1, 0xFFD8DEE9, false);
                     drawY += 12;
                 }
             }
@@ -1192,9 +1187,9 @@ public final class MarkdownWidgetRenderer {
         private static final int MAX_IMAGE_HEIGHT = 260;
 
         @Nullable
-        private final Icon fallbackIcon;
+        private final Icon<?> fallbackIcon;
         @Nullable
-        private final ResourceLocation staticTextureId;
+        private final Identifier staticTextureId;
         private final int staticTexW;
         private final int staticTexH;
         @Nullable
@@ -1210,8 +1205,8 @@ public final class MarkdownWidgetRenderer {
             this.alt = block.alt();
             String src = block.source().trim();
 
-            Icon tmpIcon = null;
-            ResourceLocation tmpStaticId = null;
+            Icon<?> tmpIcon = null;
+            Identifier tmpStaticId = null;
             int tmpStaticW = 0;
             int tmpStaticH = 0;
             AnimatedGifCache.DecodedGif tmpGif = null;
@@ -1221,9 +1216,9 @@ public final class MarkdownWidgetRenderer {
 
             if (src.startsWith("item:")) {
                 String itemIdStr = src.substring("item:".length()).trim();
-                ResourceLocation itemId = ResourceLocation.tryParse(itemIdStr);
-                Item item = itemId != null ? BuiltInRegistries.ITEM.get(itemId) : Items.AIR;
-                tmpIcon = item != Items.AIR ? ItemIcon.getItemIcon(new ItemStack(item)) : Icon.empty();
+                Identifier itemId = Identifier.tryParse(itemIdStr);
+                Item item = itemId != null ? BuiltInRegistries.ITEM.getValue(itemId) : Items.AIR;
+                tmpIcon = item != Items.AIR ? ItemIcon.ofItem(item) : Icon.empty();
                 tmpDrawW = 24;
                 tmpDrawH = 24;
             } else if (src.startsWith("http://") || src.startsWith("https://")) {
@@ -1231,7 +1226,7 @@ public final class MarkdownWidgetRenderer {
                 tmpDrawW = Math.min(width, 96);
                 tmpDrawH = tmpDrawW;
             } else {
-                ResourceLocation resourceLoc = resolveResourcePackImage(src);
+                Identifier resourceLoc = resolveResourcePackImage(src);
                 if (resourceLoc != null) {
                     ResolvedResource resolved = loadResourcePackMedia(resourceLoc);
                     if (resolved.gif() != null && resolved.gif().isReady()) {
@@ -1299,43 +1294,39 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             int drawX = x + Math.max(0, (w - drawWidth) / 2);
             if (gif != null && gif.isReady()) {
-                RenderSystem.enableBlend();
                 graphics.blit(
+                        RenderPipelines.GUI_TEXTURED,
                         gif.currentFrameTexture(),
                         drawX,
                         y + 1,
+                        0.0F,
+                        0.0F,
                         drawWidth,
                         drawHeight,
-                        0.0F,
-                        0.0F,
-                        gif.width(),
-                        gif.height(),
-                        gif.width(),
-                        gif.height()
+                        drawWidth,
+                        drawHeight
                 );
             } else if (staticTextureId != null) {
-                RenderSystem.enableBlend();
                 graphics.blit(
+                        RenderPipelines.GUI_TEXTURED,
                         staticTextureId,
                         drawX,
                         y + 1,
+                        0.0F,
+                        0.0F,
                         drawWidth,
                         drawHeight,
-                        0.0F,
-                        0.0F,
-                        staticTexW,
-                        staticTexH,
-                        staticTexW,
-                        staticTexH
+                        drawWidth,
+                        drawHeight
                 );
             } else if (fallbackIcon != null && !fallbackIcon.isEmpty()) {
-                fallbackIcon.draw(graphics, drawX, y + 1, drawWidth, drawHeight);
+                renderAnyIcon(fallbackIcon, graphics, drawX, y + 1, drawWidth, drawHeight);
             } else if (statusText != null) {
                 Font font = MarkdownFontManager.bodyFont();
-                graphics.drawString(font, statusText, x + 2, y + 3, 0xFFB0BAC5, false);
+                graphics.text(font, statusText, x + 2, y + 3, 0xFFB0BAC5, false);
             }
 
             if (!alt.isEmpty()) {
@@ -1343,8 +1334,20 @@ public final class MarkdownWidgetRenderer {
                 int textW = font.width(alt);
                 int textX = x + Math.max(0, (w - textW) / 2);
                 int altY = y + (statusText != null ? 17 : drawHeight + 4);
-                graphics.drawString(font, alt, textX, altY, 0xFFB0BAC5, false);
+                graphics.text(font, alt, textX, altY, 0xFFB0BAC5, false);
             }
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T extends Icon<T>> void renderAnyIcon(
+                Icon<?> icon,
+                GuiGraphicsExtractor graphics,
+                int x,
+                int y,
+                int w,
+                int h
+        ) {
+            IconHelper.renderIcon((Icon<T>) icon, graphics, x, y, w, h);
         }
 
         private record ResolvedResource(
@@ -1354,7 +1357,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Nullable
-        private static ResourceLocation resolveResourcePackImage(String rawSrc) {
+        private static Identifier resolveResourcePackImage(String rawSrc) {
             Minecraft mc = Minecraft.getInstance();
             if (mc == null || mc.getResourceManager() == null) {
                 return null;
@@ -1378,30 +1381,30 @@ public final class MarkdownWidgetRenderer {
                 return null;
             }
 
-            ResourceLocation direct = ResourceLocation.tryParse(cleaned);
+            Identifier direct = Identifier.tryParse(cleaned);
             if (direct == null) {
                 return null;
             }
 
-            List<ResourceLocation> candidates = new ArrayList<>(6);
+            List<Identifier> candidates = new ArrayList<>(6);
             candidates.add(direct);
             String path = direct.getPath();
             String lowerPath = path.toLowerCase(Locale.ROOT);
             boolean hasExt = lowerPath.endsWith(".png") || lowerPath.endsWith(".gif")
                     || lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg");
             if (!hasExt) {
-                candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), path + ".png"));
-                candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), path + ".gif"));
+                candidates.add(Identifier.fromNamespaceAndPath(direct.getNamespace(), path + ".png"));
+                candidates.add(Identifier.fromNamespaceAndPath(direct.getNamespace(), path + ".gif"));
             }
             if (!path.startsWith("textures/")) {
-                candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path));
+                candidates.add(Identifier.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path));
                 if (!hasExt) {
-                    candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path + ".png"));
-                    candidates.add(ResourceLocation.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path + ".gif"));
+                    candidates.add(Identifier.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path + ".png"));
+                    candidates.add(Identifier.fromNamespaceAndPath(direct.getNamespace(), "textures/" + path + ".gif"));
                 }
             }
 
-            for (ResourceLocation candidate : candidates) {
+            for (Identifier candidate : candidates) {
                 if (mc.getResourceManager().getResource(candidate).isPresent()) {
                     return candidate;
                 }
@@ -1409,7 +1412,7 @@ public final class MarkdownWidgetRenderer {
             return null;
         }
 
-        private static ResolvedResource loadResourcePackMedia(ResourceLocation loc) {
+        private static ResolvedResource loadResourcePackMedia(Identifier loc) {
             Minecraft mc = Minecraft.getInstance();
             Optional<Resource> resOpt = mc.getResourceManager().getResource(loc);
             if (resOpt.isEmpty()) {
@@ -1570,7 +1573,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             int borderColor = 0x884A5362;
             int curY = y;
 

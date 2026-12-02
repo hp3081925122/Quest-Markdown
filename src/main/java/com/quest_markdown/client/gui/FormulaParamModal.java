@@ -1,27 +1,27 @@
 package com.quest_markdown.client.gui;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.client.markdown.FormulaStructureParser;
 import com.quest_markdown.client.markdown.FormulaStructureParser.StructureKind;
 import com.quest_markdown.client.markdown.LatexMathRenderer;
 import com.quest_markdown.client.markdown.MarkdownFontManager;
 import com.quest_markdown.client.markdown.RenderedImageCache;
+import dev.ftb.mods.ftblibrary.client.gui.input.Key;
+import dev.ftb.mods.ftblibrary.client.gui.input.MouseButton;
+import dev.ftb.mods.ftblibrary.client.gui.theme.Theme;
+import dev.ftb.mods.ftblibrary.client.gui.widget.ModalPanel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Panel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.SimpleTextButton;
+import dev.ftb.mods.ftblibrary.client.gui.widget.TextBox;
 import dev.ftb.mods.ftblibrary.icon.Icon;
-import dev.ftb.mods.ftblibrary.ui.ModalPanel;
-import dev.ftb.mods.ftblibrary.ui.Panel;
-import dev.ftb.mods.ftblibrary.ui.SimpleTextButton;
-import dev.ftb.mods.ftblibrary.ui.TextBox;
-import dev.ftb.mods.ftblibrary.ui.Theme;
-import dev.ftb.mods.ftblibrary.ui.input.Key;
-import dev.ftb.mods.ftblibrary.ui.input.MouseButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
@@ -61,7 +61,7 @@ public final class FormulaParamModal extends ModalPanel {
     private boolean previewDirty = true;
     private long lastEditMs = 0L;
     @Nullable
-    private ResourceLocation previewTexId;
+    private Identifier previewTexId;
     private int previewTexW;
     private int previewTexH;
     private float previewLogicalW;
@@ -315,10 +315,10 @@ public final class FormulaParamModal extends ModalPanel {
     }
 
     @Override
-    public void drawBackground(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+    public void drawBackground(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
         // 半透明遮罩铺满整个游戏窗口，突出浮窗层级
-        int screenW = getScreen() != null ? getScreen().getGuiScaledWidth() : w;
-        int screenH = getScreen() != null ? getScreen().getGuiScaledHeight() : h;
+        int screenW = getWindow() != null ? getWindow().getGuiScaledWidth() : w;
+        int screenH = getWindow() != null ? getWindow().getGuiScaledHeight() : h;
         graphics.fill(0, 0, screenW, screenH, 0x88000000);
 
         graphics.fill(x, y, x + w, y + h, 0xF81E2430);
@@ -332,14 +332,14 @@ public final class FormulaParamModal extends ModalPanel {
 
         Font bold = MarkdownFontManager.boldFont();
         String title = (editExisting ? "修改 " : "插入 ") + kind.defaultName();
-        graphics.drawString(bold, title, x + 8, y + 6, 0xFFF0F6FC, false);
+        graphics.text(bold, title, x + 8, y + 6, 0xFFF0F6FC, false);
 
         // 非网格模式绘制各输入框上方小标签
         if (kind != StructureKind.MATRIX && kind != StructureKind.CASES) {
             Font body = MarkdownFontManager.bodyFont();
             int cursorY = y + 24;
             for (int i = 0; i < fieldLabels.size(); i++) {
-                graphics.drawString(body, fieldLabels.get(i), x + 8, cursorY, 0xFF9FB0C7, false);
+                graphics.text(body, fieldLabels.get(i), x + 8, cursorY, 0xFF9FB0C7, false);
                 cursorY += 29;
             }
         }
@@ -364,8 +364,7 @@ public final class FormulaParamModal extends ModalPanel {
             int drawH = Math.max(1, Math.round(previewLogicalH * scale));
             int drawX = px + (pw - drawW) / 2;
             int drawY = previewTop + Math.max(0, (ph - drawH) / 2);
-            RenderSystem.enableBlend();
-            graphics.blit(previewTexId, drawX, drawY, drawW, drawH, 0.0F, 0.0F, previewTexW, previewTexH, previewTexW, previewTexH);
+            graphics.blit(RenderPipelines.GUI_TEXTURED, previewTexId, drawX, drawY, 0.0F, 0.0F, drawW, drawH, drawW, drawH);
         }
     }
 
@@ -477,11 +476,11 @@ public final class FormulaParamModal extends ModalPanel {
             return;
         }
         NativeImage nativeImage = RenderedImageCache.toNativeImage(img);
-        DynamicTexture dyn = new DynamicTexture(nativeImage);
-        dyn.setFilter(true, false);
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        int seq = MODAL_PREVIEW_COUNTER.incrementAndGet();
+        DynamicTexture dyn = RenderedImageCache.createDynamicTexture("qm_param_preview_" + seq, nativeImage, true);
+        Identifier id = Identifier.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
-                "formula_param_preview/" + MODAL_PREVIEW_COUNTER.incrementAndGet()
+                "formula_param_preview/" + seq
         );
         mc.getTextureManager().register(id, dyn);
         this.previewTexId = id;
@@ -580,7 +579,7 @@ public final class FormulaParamModal extends ModalPanel {
         }
 
         @Override
-        public void drawTextBox(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void drawTextBox(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0xFF0F141C);
             int border = isFocused() ? 0xFF58A6FF : 0xFF3A4557;
             graphics.fill(x, y, x + w, y + 1, border);
@@ -615,7 +614,7 @@ public final class FormulaParamModal extends ModalPanel {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             boolean active = activeSupplier.getAsBoolean();
             int bg = active ? 0xFF2B6CB0 : (isMouseOver() ? 0xFF364255 : 0xFF252E3D);
             int border = active ? 0xFF63B3ED : 0xFF475569;
@@ -628,7 +627,7 @@ public final class FormulaParamModal extends ModalPanel {
             Font font = MarkdownFontManager.bodyFont();
             String label = dynamicLabel();
             int tw = font.width(label);
-            graphics.drawString(font, label, x + Math.max(1, (w - tw) / 2), y + Math.max(1, (h - font.lineHeight) / 2), 0xFFFFFFFF, false);
+            graphics.text(font, label, x + Math.max(1, (w - tw) / 2), y + Math.max(1, (h - font.lineHeight) / 2), 0xFFFFFFFF, false);
         }
     }
 
@@ -655,7 +654,7 @@ public final class FormulaParamModal extends ModalPanel {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             int bg = isMouseOver() ? hoverBg : normalBg;
             graphics.fill(x, y, x + w, y + h, bg);
             int border = isMouseOver() ? 0xAAFFFFFF : 0x44FFFFFF;
@@ -666,7 +665,7 @@ public final class FormulaParamModal extends ModalPanel {
 
             Font font = MarkdownFontManager.bodyFont();
             int tw = font.width(label);
-            graphics.drawString(font, label, x + Math.max(2, (w - tw) / 2), y + Math.max(1, (h - font.lineHeight) / 2), 0xFFFFFFFF, false);
+            graphics.text(font, label, x + Math.max(2, (w - tw) / 2), y + Math.max(1, (h - font.lineHeight) / 2), 0xFFFFFFFF, false);
         }
     }
 }

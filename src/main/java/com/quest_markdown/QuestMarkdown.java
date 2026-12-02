@@ -38,7 +38,7 @@ public final class QuestMarkdown {
         event.getDispatcher().register(
                 Commands.literal("quest_markdown")
                         .then(Commands.literal("reload")
-                                .requires(source -> source.hasPermission(2))
+                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .executes(context -> {
                                     MarkdownDocumentRepository.ensureDocsDirectory();
                                     PacketDistributor.sendToAllPlayers(new QuestMarkdownNetwork.ReloadNoticePayload());

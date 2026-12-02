@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev' version '2.0.143'
     id 'idea'
 }
 
@@ -12,7 +12,7 @@ base {
     archivesName = mod_id
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 sourceSets.main.resources {
     srcDir 'src/generated/resources'
@@ -38,6 +38,12 @@ neoForge {
         }
 
         configureEach {
+            programArgument '--fml.neoForgeVersion'
+            programArgument project.neo_version
+            programArgument '--fml.mcVersion'
+            programArgument project.minecraft_version
+            programArgument '--fml.neoFormVersion'
+            programArgument '26.1.2-1'
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.DEBUG
         }
@@ -56,15 +62,14 @@ configurations {
 
 dependencies {
     implementation("org.scilab.forge:jlatexmath:1.0.7")
-    additionalRuntimeClasspath("org.scilab.forge:jlatexmath:1.0.7")
-    jarJar("org.scilab.forge:jlatexmath:[1.0.7,2.0.0)")
+    jarJar("org.scilab.forge:jlatexmath:1.0.7")
+    jarJar("org.scilab.forge:jlatexmath-font-greek:1.0.7")
+    jarJar("org.scilab.forge:jlatexmath-font-cyrillic:1.0.7")
 
     compileOnly("dev.architectury:architectury-neoforge:${architectury_version}") {
         transitive = false
     }
-    compileOnly("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}") {
-        transitive = false
-    }
+    compileOnly("dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}")
     compileOnly("dev.ftb.mods:ftb-quests-neoforge:${ftb_quests_version}") {
         transitive = false
     }

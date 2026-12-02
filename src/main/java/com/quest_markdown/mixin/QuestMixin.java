@@ -1,9 +1,10 @@
 package com.quest_markdown.mixin;
 
 import com.quest_markdown.doc.QuestAutoWidthAccess;
+import de.marhali.json5.Json5Object;
+import de.marhali.json5.Json5Primitive;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -61,19 +62,31 @@ public abstract class QuestMixin implements QuestAutoWidthAccess {
     }
 
     @Inject(method = "writeData", at = @At("TAIL"))
-    private void quest_markdown$writeAutoWidthData(CompoundTag nbt, HolderLookup.Provider provider, CallbackInfo ci) {
+    private void quest_markdown$writeAutoWidthData(Json5Object data, HolderLookup.Provider provider, CallbackInfo ci) {
         if (this.quest_markdown$autoDocs != null && !this.quest_markdown$autoDocs.isEmpty()) {
-            nbt.putString(NBT_AUTO_DOCS, this.quest_markdown$autoDocs);
+            data.addProperty(NBT_AUTO_DOCS, this.quest_markdown$autoDocs);
             if (this.quest_markdown$autoWidth > 0) {
-                nbt.putInt(NBT_AUTO_WIDTH, this.quest_markdown$autoWidth);
+                data.addProperty(NBT_AUTO_WIDTH, this.quest_markdown$autoWidth);
             }
         }
     }
 
     @Inject(method = "readData", at = @At("TAIL"))
-    private void quest_markdown$readAutoWidthData(CompoundTag nbt, HolderLookup.Provider provider, CallbackInfo ci) {
-        this.quest_markdown$autoDocs = nbt.getString(NBT_AUTO_DOCS);
-        this.quest_markdown$autoWidth = nbt.getInt(NBT_AUTO_WIDTH);
+    private void quest_markdown$readAutoWidthData(Json5Object data, HolderLookup.Provider provider, CallbackInfo ci) {
+        this.quest_markdown$autoDocs = "";
+        this.quest_markdown$autoWidth = 0;
+        if (data.has(NBT_AUTO_DOCS)) {
+            Json5Primitive docsVal = data.getAsJson5Primitive(NBT_AUTO_DOCS);
+            if (docsVal != null) {
+                this.quest_markdown$autoDocs = docsVal.getAsString();
+            }
+        }
+        if (data.has(NBT_AUTO_WIDTH)) {
+            Json5Primitive widthVal = data.getAsJson5Primitive(NBT_AUTO_WIDTH);
+            if (widthVal != null) {
+                this.quest_markdown$autoWidth = widthVal.getAsInt();
+            }
+        }
     }
 
     @Inject(method = "writeNetData", at = @At("TAIL"))

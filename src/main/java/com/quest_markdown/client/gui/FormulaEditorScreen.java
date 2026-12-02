@@ -1,7 +1,6 @@
 package com.quest_markdown.client.gui;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.client.markdown.FormulaStructureParser;
 import com.quest_markdown.client.markdown.FormulaStructureParser.StructureKind;
@@ -9,26 +8,26 @@ import com.quest_markdown.client.markdown.FormulaStructureParser.StructureSpan;
 import com.quest_markdown.client.markdown.LatexMathRenderer;
 import com.quest_markdown.client.markdown.MarkdownFontManager;
 import com.quest_markdown.client.markdown.RenderedImageCache;
+import dev.ftb.mods.ftblibrary.client.gui.input.Key;
+import dev.ftb.mods.ftblibrary.client.gui.input.MouseButton;
+import dev.ftb.mods.ftblibrary.client.gui.theme.Theme;
+import dev.ftb.mods.ftblibrary.client.gui.widget.BaseScreen;
+import dev.ftb.mods.ftblibrary.client.gui.widget.MultilineTextBox;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Panel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.SimpleTextButton;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Widget;
 import dev.ftb.mods.ftblibrary.icon.Icon;
-import dev.ftb.mods.ftblibrary.ui.BaseScreen;
-import dev.ftb.mods.ftblibrary.ui.MultilineTextBox;
-import dev.ftb.mods.ftblibrary.ui.Panel;
-import dev.ftb.mods.ftblibrary.ui.SimpleTextButton;
-import dev.ftb.mods.ftblibrary.ui.Theme;
-import dev.ftb.mods.ftblibrary.ui.Widget;
-import dev.ftb.mods.ftblibrary.ui.input.Key;
-import dev.ftb.mods.ftblibrary.ui.input.MouseButton;
 import dev.ftb.mods.ftblibrary.util.TooltipList;
 import dev.ftb.mods.ftbquests.client.gui.FTBQuestsTheme;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Whence;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
@@ -113,7 +112,7 @@ public final class FormulaEditorScreen extends BaseScreen {
     private boolean dirtyPreview = true;
     private long lastEditTimeMs = 0L;
     @Nullable
-    private ResourceLocation previewTexId;
+    private Identifier previewTexId;
     private int previewTexW;
     private int previewTexH;
     private float previewLogicalW;
@@ -151,8 +150,8 @@ public final class FormulaEditorScreen extends BaseScreen {
 
     @Override
     public boolean onInit() {
-        int maxW = Math.max(300, getScreen().getGuiScaledWidth() - 16);
-        int maxH = Math.max(200, getScreen().getGuiScaledHeight() - 10);
+        int maxW = Math.max(300, getWindow().getGuiScaledWidth() - 16);
+        int maxH = Math.max(200, getWindow().getGuiScaledHeight() - 10);
         setWidth(Math.min(410, maxW));
         setHeight(Math.min(230, maxH));
         rebuildStructures();
@@ -264,7 +263,7 @@ public final class FormulaEditorScreen extends BaseScreen {
     }
 
     @Override
-    public void drawBackground(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+    public void drawBackground(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
         graphics.fill(x, y, x + w, y + h, 0xF21B2028);
         graphics.fill(x, y, x + w, y + 1, 0xFF475569);
         graphics.fill(x, y + h - 1, x + w, y + h, 0xFF475569);
@@ -274,7 +273,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         graphics.fill(x + 1, y + 1, x + w - 1, y + 22, 0xFF232A36);
         graphics.fill(x + 1, y + 22, x + w - 1, y + 23, 0xFF364152);
         Font font = MarkdownFontManager.boldFont();
-        graphics.drawString(font, Component.translatable("quest_markdown.formula.title"), x + 8, y + 7, 0xFFEAF2FA, false);
+        graphics.text(font, Component.translatable("quest_markdown.formula.title"), x + 8, y + 7, 0xFFEAF2FA, false);
     }
 
     @Override
@@ -287,7 +286,7 @@ public final class FormulaEditorScreen extends BaseScreen {
             cancelAndClose();
             return true;
         }
-        if (key.enter() && (Screen.hasControlDown() || Screen.hasShiftDown())) {
+        if (key.enter() && (key.modifiers().control() || key.modifiers().shift())) {
             confirmAndClose();
             return true;
         }
@@ -456,11 +455,11 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         NativeImage nativeImage = RenderedImageCache.toNativeImage(img);
-        DynamicTexture dyn = new DynamicTexture(nativeImage);
-        dyn.setFilter(true, false);
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        int seq = PREVIEW_COUNTER.incrementAndGet();
+        DynamicTexture dyn = RenderedImageCache.createDynamicTexture("qm_formula_preview_" + seq, nativeImage, true);
+        Identifier id = Identifier.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
-                "formula_preview/" + PREVIEW_COUNTER.incrementAndGet()
+                "formula_preview/" + seq
         );
         mc.getTextureManager().register(id, dyn);
 
@@ -539,7 +538,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             // 当宽度变化或首次渲染时刷新胶囊布局
             if (chipRects.isEmpty() && !detectedStructures.isEmpty() && w > 40) {
                 syncFromDetected();
@@ -550,11 +549,11 @@ public final class FormulaEditorScreen extends BaseScreen {
 
             Font font = MarkdownFontManager.bodyFont();
             String prefix = Component.translatable("quest_markdown.formula.struct_bar_label").getString();
-            graphics.drawString(font, prefix, x + 3, y + Math.max(1, (h - font.lineHeight) / 2), 0xFF8B9AB0, false);
+            graphics.text(font, prefix, x + 3, y + Math.max(1, (h - font.lineHeight) / 2), 0xFF8B9AB0, false);
 
             if (detectedStructures.isEmpty()) {
                 String empty = Component.translatable("quest_markdown.formula.struct_bar_empty").getString();
-                graphics.drawString(font, empty, x + font.width(prefix) + 8, y + Math.max(1, (h - font.lineHeight) / 2), 0xFF566376, false);
+                graphics.text(font, empty, x + font.width(prefix) + 8, y + Math.max(1, (h - font.lineHeight) / 2), 0xFF566376, false);
                 return;
             }
 
@@ -574,7 +573,7 @@ public final class FormulaEditorScreen extends BaseScreen {
 
                 String label = font.plainSubstrByWidth(rect.span.chipLabel(), Math.max(8, rect.w - 6));
                 int tw = font.width(label);
-                graphics.drawString(
+                graphics.text(
                         font,
                         label,
                         rx + Math.max(2, (rect.w - tw) / 2),
@@ -590,11 +589,11 @@ public final class FormulaEditorScreen extends BaseScreen {
             }
         }
 
-        private void drawArrowBtn(GuiGraphics graphics, Font font, int x, int y, int w, int h, String ch, boolean enabled, boolean hovered) {
+        private void drawArrowBtn(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String ch, boolean enabled, boolean hovered) {
             int bg = enabled ? (hovered ? 0xFF334155 : 0xFF222B38) : 0xFF161B24;
             graphics.fill(x, y, x + w, y + h, bg);
             int color = enabled ? 0xFFEAF2FA : 0xFF475569;
-            graphics.drawString(font, ch, x + Math.max(1, (w - font.width(ch)) / 2), y + Math.max(1, (h - font.lineHeight) / 2), color, false);
+            graphics.text(font, ch, x + Math.max(1, (w - font.width(ch)) / 2), y + Math.max(1, (h - font.lineHeight) / 2), color, false);
         }
 
         @Override
@@ -672,7 +671,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         @Override
-        public void drawBackground(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void drawBackground(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0xFF10151C);
             int border = textBox.isFocused() ? 0xFF58A6FF : 0xFF3A4454;
             graphics.fill(x, y, x + w, y + 1, border);
@@ -695,7 +694,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             graphics.fill(x, y, x + w, y + h, 0xFF141A22);
             graphics.fill(x, y, x + w, y + 1, 0xFF334155);
             graphics.fill(x, y + h - 1, x + w, y + h, 0xFF334155);
@@ -704,7 +703,7 @@ public final class FormulaEditorScreen extends BaseScreen {
 
             Font labelFont = MarkdownFontManager.bodyFont();
             Component header = Component.translatable("quest_markdown.formula.preview_label");
-            graphics.drawString(labelFont, header, x + 6, y + 3, 0xFF8B9AB0, false);
+            graphics.text(labelFont, header, x + 6, y + 3, 0xFF8B9AB0, false);
 
             int contentTop = y + 14;
             int contentH = Math.max(12, h - 17);
@@ -716,30 +715,28 @@ public final class FormulaEditorScreen extends BaseScreen {
                 int drawH = Math.max(1, Math.round(previewLogicalH * scale));
                 int drawX = x + (w - drawW) / 2;
                 int drawY = contentTop + Math.max(0, (contentH - drawH) / 2);
-                RenderSystem.enableBlend();
                 graphics.blit(
+                        RenderPipelines.GUI_TEXTURED,
                         previewTexId,
                         drawX,
                         drawY,
+                        0.0F,
+                        0.0F,
                         drawW,
                         drawH,
-                        0.0F,
-                        0.0F,
-                        previewTexW,
-                        previewTexH,
-                        previewTexW,
-                        previewTexH
+                        drawW,
+                        drawH
                 );
             } else if (previewError != null) {
                 String msg = Component.translatable("quest_markdown.formula.preview_error", previewError).getString();
                 String trimmedMsg = labelFont.plainSubstrByWidth(msg, contentW);
-                graphics.drawString(labelFont, trimmedMsg, x + 6, contentTop + Math.max(0, (contentH - 10) / 2), 0xFFFF7B72, false);
+                graphics.text(labelFont, trimmedMsg, x + 6, contentTop + Math.max(0, (contentH - 10) / 2), 0xFFFF7B72, false);
             } else {
                 Component emptyHint = Component.translatable("quest_markdown.formula.preview_empty");
                 int hintW = labelFont.width(emptyHint);
                 int drawX = x + Math.max(6, (w - hintW) / 2);
                 int drawY = contentTop + Math.max(0, (contentH - 10) / 2);
-                graphics.drawString(labelFont, emptyHint, drawX, drawY, 0xFF64748B, false);
+                graphics.text(labelFont, emptyHint, drawX, drawY, 0xFF64748B, false);
             }
         }
     }
@@ -773,7 +770,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             boolean isParam = chip.paramKind() != null;
             int bg = isMouseOver()
                     ? (isParam ? 0xFF2E496E : 0xFF334155)
@@ -792,7 +789,7 @@ public final class FormulaEditorScreen extends BaseScreen {
             int tw = font.width(text);
             int tx = x + Math.max(1, (w - tw) / 2);
             int ty = y + Math.max(1, (h - font.lineHeight) / 2);
-            graphics.drawString(font, text, tx, ty, isMouseOver() ? 0xFFFFFFFF : 0xFFDCE6F2, false);
+            graphics.text(font, text, tx, ty, isMouseOver() ? 0xFFFFFFFF : 0xFFDCE6F2, false);
         }
     }
 
@@ -810,7 +807,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             int bg = blockMode
                     ? (isMouseOver() ? 0xFF2B6CB0 : 0xFF1E4E8C)
                     : (isMouseOver() ? 0xFF334155 : 0xFF283242);
@@ -828,7 +825,7 @@ public final class FormulaEditorScreen extends BaseScreen {
             int tw = font.width(text);
             int tx = x + Math.max(2, (w - tw) / 2);
             int ty = y + Math.max(1, (h - font.lineHeight) / 2);
-            graphics.drawString(font, text, tx, ty, 0xFFFFFFFF, false);
+            graphics.text(font, text, tx, ty, 0xFFFFFFFF, false);
         }
     }
 
@@ -855,7 +852,7 @@ public final class FormulaEditorScreen extends BaseScreen {
         }
 
         @Override
-        public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+        public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
             int bg = isMouseOver() ? hoverBg : normalBg;
             graphics.fill(x, y, x + w, y + h, bg);
             int border = isMouseOver() ? 0xAAFFFFFF : 0x44FFFFFF;
@@ -868,7 +865,7 @@ public final class FormulaEditorScreen extends BaseScreen {
             int tw = font.width(label);
             int tx = x + Math.max(2, (w - tw) / 2);
             int ty = y + Math.max(1, (h - font.lineHeight) / 2);
-            graphics.drawString(font, label, tx, ty, 0xFFFFFFFF, false);
+            graphics.text(font, label, tx, ty, 0xFFFFFFFF, false);
         }
     }
 }

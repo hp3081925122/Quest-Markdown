@@ -1,10 +1,12 @@
 package com.quest_markdown.client.markdown;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import com.quest_markdown.QuestMarkdown;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
@@ -26,7 +28,7 @@ public final class RenderedImageCache {
     }
 
     public record RenderedTexture(
-            @Nullable ResourceLocation textureId,
+            @Nullable Identifier textureId,
             int pixelWidth,
             int pixelHeight,
             float logicalWidth,
@@ -90,12 +92,16 @@ public final class RenderedImageCache {
         }
 
         NativeImage nativeImage = toNativeImage(image);
-        DynamicTexture texture = new DynamicTexture(nativeImage);
+        int seq = COUNTER.incrementAndGet();
         // 高清图开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
-        texture.setFilter(Math.max(width, height) >= 48, false);
-        ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(
+        DynamicTexture texture = createDynamicTexture(
+                "qm_" + namespaceTag + "_" + seq,
+                nativeImage,
+                Math.max(width, height) >= 48
+        );
+        Identifier textureId = Identifier.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
-                "rendered/" + namespaceTag + "_" + COUNTER.incrementAndGet()
+                "rendered/" + namespaceTag + "_" + seq
         );
         minecraft.getTextureManager().register(textureId, texture);
 
@@ -112,20 +118,25 @@ public final class RenderedImageCache {
         return entry;
     }
 
-    // 将 Java2D BufferedImage（ARGB）转换为 Minecraft NativeImage（小端序 ABGR）
+    // 创建带指定采样模式（双线性平滑或最近邻像素）的 26.1.2 DynamicTexture
+    public static DynamicTexture createDynamicTexture(String label, NativeImage nativeImage, boolean smoothFilter) {
+        return new DynamicTexture(() -> label, nativeImage) {
+            {
+                this.sampler = RenderSystem.getSamplerCache().getClampToEdge(
+                        smoothFilter ? FilterMode.LINEAR : FilterMode.NEAREST
+                );
+            }
+        };
+    }
+
+    // 将 Java2D BufferedImage（ARGB）转换为 Minecraft NativeImage
     public static NativeImage toNativeImage(BufferedImage image) {
         int width = image.getWidth();
         int height = image.getHeight();
         NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, width, height, false);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                int argb = image.getRGB(x, y);
-                int a = (argb >>> 24) & 0xFF;
-                int r = (argb >>> 16) & 0xFF;
-                int g = (argb >>> 8) & 0xFF;
-                int b = argb & 0xFF;
-                int abgr = (a << 24) | (b << 16) | (g << 8) | r;
-                nativeImage.setPixelRGBA(x, y, abgr);
+                nativeImage.setPixel(x, y, image.getRGB(x, y));
             }
         }
         return nativeImage;

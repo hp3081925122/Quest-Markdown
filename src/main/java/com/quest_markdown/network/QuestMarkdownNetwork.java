@@ -7,7 +7,7 @@ import com.quest_markdown.doc.MarkdownDocumentRepository;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -112,7 +112,7 @@ public final class QuestMarkdownNetwork {
             long knownLastModified
     ) implements CustomPacketPayload {
         public static final Type<RequestDocPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_doc"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_doc"));
 
         public static final StreamCodec<FriendlyByteBuf, RequestDocPayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {
@@ -143,7 +143,7 @@ public final class QuestMarkdownNetwork {
             String errorMessage
     ) implements CustomPacketPayload {
         public static final Type<SyncDocPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_doc"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_doc"));
 
         public static final StreamCodec<FriendlyByteBuf, SyncDocPayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {
@@ -174,7 +174,7 @@ public final class QuestMarkdownNetwork {
 
     public record RequestDocListPayload() implements CustomPacketPayload {
         public static final Type<RequestDocListPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_doc_list"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_doc_list"));
 
         public static final StreamCodec<FriendlyByteBuf, RequestDocListPayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {
@@ -190,7 +190,7 @@ public final class QuestMarkdownNetwork {
 
     public record SyncDocListPayload(List<String> documents) implements CustomPacketPayload {
         public static final Type<SyncDocListPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_doc_list"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_doc_list"));
 
         public static final StreamCodec<FriendlyByteBuf, SyncDocListPayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {
@@ -223,7 +223,7 @@ public final class QuestMarkdownNetwork {
             long knownLastModified
     ) implements CustomPacketPayload {
         public static final Type<RequestAssetPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_asset"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "request_asset"));
 
         public static final StreamCodec<FriendlyByteBuf, RequestAssetPayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {
@@ -258,7 +258,7 @@ public final class QuestMarkdownNetwork {
             String errorMessage
     ) implements CustomPacketPayload {
         public static final Type<SyncAssetPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_asset"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "sync_asset"));
 
         public static final StreamCodec<FriendlyByteBuf, SyncAssetPayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {
@@ -289,7 +289,7 @@ public final class QuestMarkdownNetwork {
 
     public record ReloadNoticePayload() implements CustomPacketPayload {
         public static final Type<ReloadNoticePayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "reload_notice"));
+                new Type<>(Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "reload_notice"));
 
         public static final StreamCodec<FriendlyByteBuf, ReloadNoticePayload> STREAM_CODEC = StreamCodec.of(
                 (buf, payload) -> {

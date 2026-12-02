@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.quest_markdown.QuestMarkdown;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
@@ -39,7 +39,7 @@ public final class AnimatedGifCache {
     private AnimatedGifCache() {
     }
 
-    public record GifFrame(ResourceLocation textureId, int delayMs) {
+    public record GifFrame(Identifier textureId, int delayMs) {
     }
 
     public record DecodedGif(
@@ -53,7 +53,7 @@ public final class AnimatedGifCache {
             return !frames.isEmpty() && width > 0 && height > 0 && errorMessage == null;
         }
 
-        public ResourceLocation currentFrameTexture() {
+        public Identifier currentFrameTexture() {
             if (frames.size() == 1 || totalDurationMs <= 0) {
                 return frames.get(0).textureId();
             }
@@ -180,7 +180,7 @@ public final class AnimatedGifCache {
                 masterG.drawImage(rawFrame, offsetX, offsetY, null);
 
                 BufferedImage frameSnapshot = scale < 0.999F ? scaleImage(master, targetW, targetH) : copyImage(master);
-                ResourceLocation texId = uploadFrame(mc, frameSnapshot);
+                Identifier texId = uploadFrame(mc, frameSnapshot);
                 frames.add(new GifFrame(texId, delayMs));
                 totalDuration += delayMs;
 
@@ -205,26 +205,16 @@ public final class AnimatedGifCache {
         }
     }
 
-    private static ResourceLocation uploadFrame(Minecraft mc, BufferedImage image) {
+    private static Identifier uploadFrame(Minecraft mc, BufferedImage image) {
         int w = image.getWidth();
         int h = image.getHeight();
-        NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, w, h, false);
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                int argb = image.getRGB(x, y);
-                int a = (argb >>> 24) & 0xFF;
-                int r = (argb >>> 16) & 0xFF;
-                int g = (argb >>> 8) & 0xFF;
-                int b = argb & 0xFF;
-                nativeImage.setPixelRGBA(x, y, (a << 24) | (b << 16) | (g << 8) | r);
-            }
-        }
-        DynamicTexture texture = new DynamicTexture(nativeImage);
+        NativeImage nativeImage = RenderedImageCache.toNativeImage(image);
+        int seq = COUNTER.incrementAndGet();
         boolean smoothFilter = Math.max(w, h) >= 64;
-        texture.setFilter(smoothFilter, false);
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        DynamicTexture texture = RenderedImageCache.createDynamicTexture("qm_gif_" + seq, nativeImage, smoothFilter);
+        Identifier id = Identifier.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
-                "gif/frame_" + COUNTER.incrementAndGet()
+                "gif/frame_" + seq
         );
         mc.getTextureManager().register(id, texture);
         return id;

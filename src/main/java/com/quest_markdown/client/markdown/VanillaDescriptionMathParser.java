@@ -1,6 +1,6 @@
 package com.quest_markdown.client.markdown;
 
-import dev.ftb.mods.ftblibrary.util.client.ClientTextComponentUtils;
+import dev.ftb.mods.ftblibrary.client.util.ClientTextComponentUtils;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;

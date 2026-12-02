@@ -1,11 +1,11 @@
 package com.quest_markdown.client;
 
 import com.quest_markdown.doc.MarkdownDocumentReference;
-import dev.ftb.mods.ftblibrary.config.StringConfig;
-import dev.ftb.mods.ftblibrary.config.ui.EditStringConfigOverlay;
+import dev.ftb.mods.ftblibrary.client.config.editable.EditableString;
+import dev.ftb.mods.ftblibrary.client.config.gui.EditStringConfigOverlay;
+import dev.ftb.mods.ftblibrary.client.gui.widget.BaseScreen;
+import dev.ftb.mods.ftblibrary.client.gui.widget.ContextMenuItem;
 import dev.ftb.mods.ftblibrary.icon.Icons;
-import dev.ftb.mods.ftblibrary.ui.BaseScreen;
-import dev.ftb.mods.ftblibrary.ui.ContextMenuItem;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.net.EditObjectMessage;
 import dev.ftb.mods.ftbquests.quest.Quest;
@@ -70,7 +70,7 @@ public final class MarkdownEditorActions {
         if (gui == null) {
             return;
         }
-        StringConfig config = new StringConfig();
+        EditableString config = new EditableString();
         config.setValue("example.md");
         EditStringConfigOverlay<String> overlay = new EditStringConfigOverlay<>(
                 gui,

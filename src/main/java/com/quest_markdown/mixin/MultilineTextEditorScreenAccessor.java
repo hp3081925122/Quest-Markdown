@@ -1,6 +1,6 @@
 package com.quest_markdown.mixin;
 
-import dev.ftb.mods.ftblibrary.ui.MultilineTextBox;
+import dev.ftb.mods.ftblibrary.client.gui.widget.MultilineTextBox;
 import dev.ftb.mods.ftbquests.client.gui.MultilineTextEditorScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;

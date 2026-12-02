@@ -9,14 +9,14 @@ import com.quest_markdown.client.markdown.QuestAutoWidthHelper;
 import com.quest_markdown.client.markdown.VanillaDescriptionMathParser;
 import com.quest_markdown.config.QuestMarkdownConfig;
 import com.quest_markdown.doc.MarkdownDocumentReference;
-import dev.ftb.mods.ftblibrary.ui.BaseScreen;
-import dev.ftb.mods.ftblibrary.ui.BlankPanel;
-import dev.ftb.mods.ftblibrary.ui.ContextMenu;
-import dev.ftb.mods.ftblibrary.ui.ContextMenuItem;
-import dev.ftb.mods.ftblibrary.ui.ModalPanel;
-import dev.ftb.mods.ftblibrary.ui.Panel;
-import dev.ftb.mods.ftblibrary.ui.TextField;
-import dev.ftb.mods.ftblibrary.ui.Widget;
+import dev.ftb.mods.ftblibrary.client.gui.widget.BaseScreen;
+import dev.ftb.mods.ftblibrary.client.gui.widget.BlankPanel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.ContextMenu;
+import dev.ftb.mods.ftblibrary.client.gui.widget.ContextMenuItem;
+import dev.ftb.mods.ftblibrary.client.gui.widget.ModalPanel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Panel;
+import dev.ftb.mods.ftblibrary.client.gui.widget.TextField;
+import dev.ftb.mods.ftblibrary.client.gui.widget.Widget;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import net.minecraft.ChatFormatting;
@@ -109,7 +109,7 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
             method = "addDescriptionText",
             at = @At(
                     value = "INVOKE",
-                    target = "Ldev/ftb/mods/ftblibrary/ui/BlankPanel;add(Ldev/ftb/mods/ftblibrary/ui/Widget;)V",
+                    target = "Ldev/ftb/mods/ftblibrary/client/gui/widget/BlankPanel;add(Ldev/ftb/mods/ftblibrary/client/gui/widget/Widget;)V",
                     ordinal = 2
             )
     )
@@ -199,7 +199,7 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
             method = "openEditButtonContextMenu",
             at = @At(
                     value = "INVOKE",
-                    target = "Ldev/ftb/mods/ftblibrary/ui/BaseScreen;openContextMenu(Ljava/util/List;)Ldev/ftb/mods/ftblibrary/ui/ContextMenu;"
+                    target = "Ldev/ftb/mods/ftblibrary/client/gui/widget/BaseScreen;openContextMenu(Ljava/util/List;)Ldev/ftb/mods/ftblibrary/client/gui/widget/ContextMenu;"
             )
     )
     private ContextMenu quest_markdown$add_insert_markdown_menu(
