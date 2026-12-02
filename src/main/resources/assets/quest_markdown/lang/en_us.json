@@ -25,8 +25,6 @@
   "quest_markdown.formula.struct_bar_label": "Edit Parts:",
   "quest_markdown.formula.struct_bar_empty": "Fractions, matrices, cases, sums, integrals, roots appear here",
   "quest_markdown.formula.struct_chip_hint": "Click to edit parameters of [%s]",
-  "quest_markdown.formula.quickbar_label": "Formulas:",
-  "quest_markdown.formula.quickbar_hint": "Click to edit in Formula Helper",
   "quest_markdown.formula.edit_this": "Edit Formula in Helper (∑)",
   "quest_markdown.formula.edit_ith": "Edit Formula %s: %s",
   "quest_markdown.formula.edit_native_line": "Edit Vanilla Description Text",

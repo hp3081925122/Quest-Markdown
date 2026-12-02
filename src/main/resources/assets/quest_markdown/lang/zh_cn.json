@@ -25,8 +25,6 @@
   "quest_markdown.formula.struct_bar_label": "结构快改:",
   "quest_markdown.formula.struct_bar_empty": "含分数/矩阵/方程组/求和/积分/根号/上下标时可在此点选改数",
   "quest_markdown.formula.struct_chip_hint": "点击修改该【%s】内的数值",
-  "quest_markdown.formula.quickbar_label": "已有公式:",
-  "quest_markdown.formula.quickbar_hint": "点击直接用公式助手二次编辑",
   "quest_markdown.formula.edit_this": "用公式助手编辑此公式 (∑)",
   "quest_markdown.formula.edit_ith": "编辑公式 %s：%s",
   "quest_markdown.formula.edit_native_line": "编辑原生任务描述文本",

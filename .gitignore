@@ -22,3 +22,5 @@ run
 runclient-*.log
 dev-libs/
 *.disabled
+*迁移文档*.md
+迁移文档.md
