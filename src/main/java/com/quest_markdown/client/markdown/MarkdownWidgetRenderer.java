@@ -257,7 +257,7 @@ public final class MarkdownWidgetRenderer {
                     Icons.SETTINGS,
                     b -> {
                         editDelegate.setPosAndSize(owner.posX, owner.posY, owner.width, owner.height);
-                        editDelegate.updateMouseOver(owner.getMouseX(), owner.getMouseY());
+                        editDelegate.updateMouseOver(editDelegate.getX() + 1, editDelegate.getY() + 1);
                         editDelegate.mouseDoubleClicked(MouseButton.LEFT);
                     }
             ));
