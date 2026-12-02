@@ -149,7 +149,17 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
                         ? VanillaDescriptionMathParser.parseRawLineIfContainsMath(rawLine)
                         : VanillaDescriptionMathParser.parseIfContainsMath(rawComponent);
                 if (vanillaMath.isPresent()) {
-                    MarkdownWidgetRenderer.appendVanillaMath(targetPanel, vanillaMath.get(), textField, this.panelText.getWidth());
+                    boolean canEdit = this.quest != null && this.quest.getQuestFile() != null && this.quest.getQuestFile().canEdit();
+                    MarkdownWidgetRenderer.VanillaMathEditContext editCtx = (this.quest != null && rawLine != null && this.quest_markdown$currentDescLineIndex >= 0)
+                            ? new MarkdownWidgetRenderer.VanillaMathEditContext(
+                                    (ViewQuestPanel) (Object) this,
+                                    this.quest,
+                                    this.quest_markdown$currentDescLineIndex,
+                                    rawLine,
+                                    canEdit
+                            )
+                            : null;
+                    MarkdownWidgetRenderer.appendVanillaMath(targetPanel, vanillaMath.get(), textField, this.panelText.getWidth(), editCtx);
                     return;
                 }
             }

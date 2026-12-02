@@ -2,9 +2,13 @@ package com.quest_markdown.client.markdown;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.quest_markdown.client.ClientAssetCache;
+import com.quest_markdown.client.gui.FormulaEditorLauncher;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import dev.ftb.mods.ftblibrary.icon.Icon;
+import dev.ftb.mods.ftblibrary.icon.Icons;
 import dev.ftb.mods.ftblibrary.icon.ItemIcon;
+import dev.ftb.mods.ftblibrary.ui.BaseScreen;
+import dev.ftb.mods.ftblibrary.ui.ContextMenuItem;
 import dev.ftb.mods.ftblibrary.ui.Panel;
 import dev.ftb.mods.ftblibrary.ui.TextField;
 import dev.ftb.mods.ftblibrary.ui.Theme;
@@ -12,6 +16,9 @@ import dev.ftb.mods.ftblibrary.ui.VerticalSpaceWidget;
 import dev.ftb.mods.ftblibrary.ui.Widget;
 import dev.ftb.mods.ftblibrary.ui.input.MouseButton;
 import dev.ftb.mods.ftblibrary.util.TooltipList;
+import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
+import dev.ftb.mods.ftbquests.quest.Quest;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -149,7 +156,7 @@ public final class MarkdownWidgetRenderer {
                 panel.add(new HeadingWidget(panel, heading, width));
                 panel.add(new VerticalSpaceWidget(panel, heading.level() <= 2 ? 6 : 4));
             } else if (block instanceof MarkdownBlock.Paragraph paragraph) {
-                panel.add(new RichTextWidget(panel, paragraph.runs(), width, 1.0F, DEFAULT_TEXT_COLOR, false, null));
+                panel.add(new RichTextWidget(panel, paragraph.runs(), width, 1.0F, DEFAULT_TEXT_COLOR, false, null, null));
                 panel.add(new VerticalSpaceWidget(panel, 6));
             } else if (block instanceof MarkdownBlock.Blockquote blockquote) {
                 panel.add(new QuoteWidget(panel, blockquote.lines(), width));
@@ -162,7 +169,7 @@ public final class MarkdownWidgetRenderer {
                 panel.add(new CodeBlockWidget(panel, codeBlock, width));
                 panel.add(new VerticalSpaceWidget(panel, 7));
             } else if (block instanceof MarkdownBlock.MathBlock mathBlock) {
-                panel.add(new MathBlockWidget(panel, mathBlock.latex(), null, width, null));
+                panel.add(new MathBlockWidget(panel, mathBlock.latex(), null, width, null, null));
                 panel.add(new VerticalSpaceWidget(panel, 7));
             } else if (block instanceof MarkdownBlock.MermaidBlock mermaidBlock) {
                 panel.add(new MermaidWidget(panel, mermaidBlock, width));
@@ -179,19 +186,84 @@ public final class MarkdownWidgetRenderer {
         }
     }
 
-    // 在普通 FTB 原生任务描述行中渲染行内 $...$ 或块级 $$...$$ 数学公式，同时保留编辑模式点击转发
+    // 任务详情页编辑模式下右键直接编辑公式所需的上下文
+    public record VanillaMathEditContext(
+            ViewQuestPanel viewPanel,
+            Quest quest,
+            int lineIndex,
+            String rawLine,
+            boolean canEdit
+    ) {
+    }
+
+    // 在普通 FTB 原生任务描述行中渲染行内 $...$ 或块级 $$...$$ 数学公式，并支持编辑模式下右键直达公式助手修改
     public static void appendVanillaMath(
             Panel panel,
             VanillaDescriptionMathParser.ParsedVanillaMath parsed,
             TextField originalField,
-            int availableWidth
+            int availableWidth,
+            @Nullable VanillaMathEditContext editContext
     ) {
         int width = Math.max(60, availableWidth);
         if (parsed instanceof VanillaDescriptionMathParser.BlockMath blockMath) {
-            panel.add(new MathBlockWidget(panel, blockMath.latex(), blockMath.color(), width, originalField));
+            panel.add(new MathBlockWidget(panel, blockMath.latex(), blockMath.color(), width, originalField, editContext));
         } else if (parsed instanceof VanillaDescriptionMathParser.InlineMath inlineMath) {
-            panel.add(new RichTextWidget(panel, inlineMath.runs(), width, 1.0F, DEFAULT_TEXT_COLOR, false, originalField));
+            panel.add(new RichTextWidget(panel, inlineMath.runs(), width, 1.0F, DEFAULT_TEXT_COLOR, false, originalField, editContext));
         }
+    }
+
+    private static boolean openVanillaFormulaContextMenu(
+            Widget owner,
+            @Nullable VanillaMathEditContext ctx,
+            @Nullable TextField editDelegate
+    ) {
+        if (ctx == null || !ctx.canEdit() || ctx.rawLine() == null) {
+            return false;
+        }
+        BaseScreen gui = owner.getGui();
+        if (gui == null) {
+            return false;
+        }
+        List<FormulaStructureParser.FormulaOccurrence> formulas = FormulaStructureParser.findFormulasInText(ctx.rawLine());
+        if (formulas.isEmpty()) {
+            return false;
+        }
+        List<ContextMenuItem> items = new ArrayList<>();
+        if (formulas.size() == 1) {
+            FormulaStructureParser.FormulaOccurrence only = formulas.get(0);
+            items.add(new ContextMenuItem(
+                    Component.translatable("quest_markdown.formula.edit_this"),
+                    Icons.NOTES,
+                    b -> FormulaEditorLauncher.openForQuestDescriptionLine(ctx.viewPanel(), ctx.quest(), ctx.lineIndex(), only)
+            ));
+        } else {
+            for (int i = 0; i < formulas.size(); i++) {
+                FormulaStructureParser.FormulaOccurrence occ = formulas.get(i);
+                String preview = occ.latex().replaceAll("\\s+", " ").trim();
+                if (preview.length() > 24) {
+                    preview = preview.substring(0, 23) + "…";
+                }
+                items.add(new ContextMenuItem(
+                        Component.translatable("quest_markdown.formula.edit_ith", i + 1, preview),
+                        Icons.NOTES,
+                        b -> FormulaEditorLauncher.openForQuestDescriptionLine(ctx.viewPanel(), ctx.quest(), ctx.lineIndex(), occ)
+                ));
+            }
+        }
+        if (editDelegate != null) {
+            items.add(ContextMenuItem.SEPARATOR);
+            items.add(new ContextMenuItem(
+                    Component.translatable("quest_markdown.formula.edit_native_line"),
+                    Icons.SETTINGS,
+                    b -> {
+                        editDelegate.setPosAndSize(owner.posX, owner.posY, owner.width, owner.height);
+                        editDelegate.updateMouseOver(owner.getMouseX(), owner.getMouseY());
+                        editDelegate.mouseDoubleClicked(MouseButton.LEFT);
+                    }
+            ));
+        }
+        gui.openContextMenu(items);
+        return true;
     }
 
     // 根据当前字体模式与片段样式解析实际渲染字体与 Minecraft Component
@@ -666,6 +738,8 @@ public final class MarkdownWidgetRenderer {
         private final boolean isHeading;
         @Nullable
         private final TextField editDelegate;
+        @Nullable
+        private final VanillaMathEditContext editContext;
 
         private RichTextWidget(
                 Panel panel,
@@ -674,19 +748,24 @@ public final class MarkdownWidgetRenderer {
                 float scale,
                 int defaultColor,
                 boolean isHeading,
-                @Nullable TextField editDelegate
+                @Nullable TextField editDelegate,
+                @Nullable VanillaMathEditContext editContext
         ) {
             super(panel);
             this.scale = scale;
             this.defaultColor = defaultColor;
             this.isHeading = isHeading;
             this.editDelegate = editDelegate;
+            this.editContext = editContext;
             this.layout = RichTextLayout.layout(runs, width / scale, defaultColor, isHeading, BASE_LINE_HEIGHT);
             setSize(width, Math.max(BASE_LINE_HEIGHT, Math.round(layout.totalHeight * scale)));
         }
 
         @Override
         public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
+            if (editContext != null && editContext.canEdit() && isMouseOver()) {
+                graphics.fill(x - 2, y - 1, x + w + 2, y + h + 1, 0x2258A6FF);
+            }
             layout.draw(graphics, x, y, w, scale, MarkdownBlock.Alignment.LEFT, defaultColor, isHeading, getMouseX(), getMouseY());
         }
 
@@ -695,6 +774,9 @@ public final class MarkdownWidgetRenderer {
             String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
             if (url != null) {
                 list.string(url);
+            }
+            if (editContext != null && editContext.canEdit()) {
+                list.add(Component.translatable("quest_markdown.formula.right_click_hint").withStyle(ChatFormatting.GRAY));
             }
         }
 
@@ -705,6 +787,10 @@ public final class MarkdownWidgetRenderer {
                 if (url != null && handleClick(url)) {
                     return true;
                 }
+            }
+            if (button.isRight() && isMouseOver() && openVanillaFormulaContextMenu(this, editContext, editDelegate)) {
+                playClickSound();
+                return true;
             }
             if (editDelegate != null && isMouseOver()) {
                 editDelegate.setPosAndSize(this.posX, this.posY, this.width, this.height);
@@ -919,7 +1005,7 @@ public final class MarkdownWidgetRenderer {
         }
     }
 
-    // 块级 LaTeX 数学公式控件：高清居中贴图，超宽自动等比缩放，支持继承颜色与原生编辑模式点击转发
+    // 块级 LaTeX 数学公式控件：高清居中贴图，超宽自动等比缩放，支持继承颜色与编辑模式下右键/双击直达公式助手
     private static final class MathBlockWidget extends Widget {
         private static final int PAD_X = 8;
         private static final int PAD_Y = 6;
@@ -930,17 +1016,21 @@ public final class MarkdownWidgetRenderer {
         private final int drawHeight;
         @Nullable
         private final TextField editDelegate;
+        @Nullable
+        private final VanillaMathEditContext editContext;
 
         private MathBlockWidget(
                 Panel panel,
                 String latex,
                 @Nullable Integer color,
                 int width,
-                @Nullable TextField editDelegate
+                @Nullable TextField editDelegate,
+                @Nullable VanillaMathEditContext editContext
         ) {
             super(panel);
             this.fallbackSource = latex;
             this.editDelegate = editDelegate;
+            this.editContext = editContext;
             this.texture = LatexMathRenderer.getBlockFormula(latex, color);
             if (texture.isReady()) {
                 float maxDrawW = Math.max(40.0F, width - PAD_X * 2.0F);
@@ -957,11 +1047,13 @@ public final class MarkdownWidgetRenderer {
 
         @Override
         public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
-            graphics.fill(x, y, x + w, y + h, 0x66161B22);
-            graphics.fill(x, y, x + w, y + 1, 0x663B434F);
-            graphics.fill(x, y + h - 1, x + w, y + h, 0x663B434F);
-            graphics.fill(x, y, x + 1, y + h, 0x663B434F);
-            graphics.fill(x + w - 1, y, x + w, y + h, 0x663B434F);
+            boolean editableHover = editContext != null && editContext.canEdit() && isMouseOver();
+            int border = editableHover ? 0xCC58A6FF : 0x663B434F;
+            graphics.fill(x, y, x + w, y + h, editableHover ? 0x881B2534 : 0x66161B22);
+            graphics.fill(x, y, x + w, y + 1, border);
+            graphics.fill(x, y + h - 1, x + w, y + h, border);
+            graphics.fill(x, y, x + 1, y + h, border);
+            graphics.fill(x + w - 1, y, x + w, y + h, border);
 
             if (texture.isReady()) {
                 int drawX = x + Math.max(PAD_X, (w - drawWidth) / 2);
@@ -988,7 +1080,18 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Override
+        public void addMouseOverText(TooltipList list) {
+            if (editContext != null && editContext.canEdit()) {
+                list.add(Component.translatable("quest_markdown.formula.right_click_hint").withStyle(ChatFormatting.GRAY));
+            }
+        }
+
+        @Override
         public boolean mousePressed(MouseButton button) {
+            if (button.isRight() && isMouseOver() && openVanillaFormulaContextMenu(this, editContext, editDelegate)) {
+                playClickSound();
+                return true;
+            }
             if (editDelegate != null && isMouseOver()) {
                 editDelegate.setPosAndSize(this.posX, this.posY, this.width, this.height);
                 editDelegate.updateMouseOver(getMouseX(), getMouseY());
@@ -999,6 +1102,19 @@ public final class MarkdownWidgetRenderer {
 
         @Override
         public boolean mouseDoubleClicked(MouseButton button) {
+            if (button.isLeft() && isMouseOver() && editContext != null && editContext.canEdit() && editContext.rawLine() != null) {
+                List<FormulaStructureParser.FormulaOccurrence> list = FormulaStructureParser.findFormulasInText(editContext.rawLine());
+                if (!list.isEmpty()) {
+                    playClickSound();
+                    FormulaEditorLauncher.openForQuestDescriptionLine(
+                            editContext.viewPanel(),
+                            editContext.quest(),
+                            editContext.lineIndex(),
+                            list.get(0)
+                    );
+                    return true;
+                }
+            }
             if (editDelegate != null && isMouseOver()) {
                 editDelegate.setPosAndSize(this.posX, this.posY, this.width, this.height);
                 editDelegate.updateMouseOver(getMouseX(), getMouseY());

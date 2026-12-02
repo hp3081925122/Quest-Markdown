@@ -7,6 +7,7 @@
     "QuestMixin"
   ],
   "client": [
+    "MultilineTextEditorFormulaBarMixin",
     "MultilineTextEditorScreenAccessor",
     "MultilineTextEditorToolbarMixin",
     "TextFieldAccessor",
