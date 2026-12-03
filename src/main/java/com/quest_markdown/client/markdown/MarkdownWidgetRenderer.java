@@ -130,6 +130,20 @@ public final class MarkdownWidgetRenderer {
             } else if (block instanceof MarkdownBlock.ImageBlock imageBlock) {
                 float altW = imageBlock.alt().isEmpty() ? 0.0F : bodyFont.width(imageBlock.alt()) + 12.0F;
                 desiredContentWidth = Math.max(desiredContentWidth, Math.max(80.0F, altW));
+            } else if (block instanceof MarkdownBlock.FtbNativeBlock ftbBlock) {
+                Minecraft mc = Minecraft.getInstance();
+                Font vanillaFont = mc != null ? mc.font : bodyFont;
+                for (String entry : ftbBlock.entries()) {
+                    if (entry == null || entry.isEmpty()) {
+                        continue;
+                    }
+                    Component comp = FtbNativeBlockParser.parseRawEntry(entry, null);
+                    float w = vanillaFont.width(comp) + 8.0F;
+                    if (comp.getContents() instanceof dev.ftb.mods.ftblibrary.util.client.ImageComponent ic && ic.getWidth() > 0) {
+                        w = Math.max(w, ic.getWidth() + 8.0F);
+                    }
+                    desiredContentWidth = Math.max(desiredContentWidth, w);
+                }
             }
         }
 
@@ -140,10 +154,20 @@ public final class MarkdownWidgetRenderer {
     }
 
     public static void appendBlocks(Panel panel, List<MarkdownBlock> blocks, int availableWidth) {
-        appendBlocks(panel, blocks, availableWidth, "");
+        appendBlocks(panel, blocks, availableWidth, "", null);
     }
 
     public static void appendBlocks(Panel panel, List<MarkdownBlock> blocks, int availableWidth, String currentDocPath) {
+        appendBlocks(panel, blocks, availableWidth, currentDocPath, null);
+    }
+
+    public static void appendBlocks(
+            Panel panel,
+            List<MarkdownBlock> blocks,
+            int availableWidth,
+            String currentDocPath,
+            @Nullable ViewQuestPanel viewQuestPanel
+    ) {
         int width = Math.max(60, availableWidth);
 
         for (int index = 0; index < blocks.size(); index++) {
@@ -182,6 +206,20 @@ public final class MarkdownWidgetRenderer {
             } else if (block instanceof MarkdownBlock.TableBlock tableBlock) {
                 panel.add(new TableWidget(panel, tableBlock, width));
                 panel.add(new VerticalSpaceWidget(panel, 7));
+            } else if (block instanceof MarkdownBlock.FtbNativeBlock ftbBlock) {
+                for (String entry : ftbBlock.entries()) {
+                    if (entry == null || entry.isEmpty()) {
+                        panel.add(new VerticalSpaceWidget(panel, 9));
+                    } else if (viewQuestPanel instanceof FtbNativeBlockHost host) {
+                        host.quest_markdown$appendNativeFtbEntry(entry, width);
+                    } else {
+                        TextField fallback = new TextField(panel).setMaxWidth(width).setSpacing(9);
+                        fallback.setText(FtbNativeBlockParser.parseRawEntry(entry, null));
+                        fallback.setWidth(width);
+                        panel.add(fallback);
+                    }
+                }
+                panel.add(new VerticalSpaceWidget(panel, 6));
             }
         }
     }
