@@ -66,6 +66,8 @@ public final class MarkdownFontManager {
 
     private static boolean initialized = false;
     private static String lastSignature = "";
+    private static boolean modernUiChecked = false;
+    private static boolean modernUiTextEngineActive = false;
 
     private static FontSet bodyFontSet;
     private static FontSet boldFontSet;
@@ -81,6 +83,37 @@ public final class MarkdownFontManager {
 
     public static QuestMarkdownClientConfig.FontMode mode() {
         return QuestMarkdownClientConfig.FONT_MODE.get();
+    }
+
+    public static boolean isModernUiTextEngineActive() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.font == null) {
+            return false;
+        }
+        if (!modernUiChecked) {
+            modernUiChecked = true;
+            modernUiTextEngineActive = detectModernUiTextEngine(minecraft.font);
+        }
+        return modernUiTextEngineActive;
+    }
+
+    private static boolean detectModernUiTextEngine(Font font) {
+        try {
+            Object splitter = font.getSplitter();
+            if (splitter != null && "icyllis.modernui.mc.text.ModernStringSplitter".equals(splitter.getClass().getName())) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> modernUiMod = Class.forName("icyllis.modernui.mc.ModernUIMod");
+            Object enabled = modernUiMod.getMethod("isTextEngineEnabled").invoke(null);
+            if (Boolean.TRUE.equals(enabled)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     public static boolean isSmoothActive() {
@@ -127,6 +160,8 @@ public final class MarkdownFontManager {
         closeFontSets();
         initialized = false;
         lastSignature = "";
+        modernUiChecked = false;
+        modernUiTextEngineActive = false;
     }
 
     private static synchronized void ensureLoaded() {
@@ -137,6 +172,12 @@ public final class MarkdownFontManager {
         closeFontSets();
         initialized = true;
         lastSignature = signature;
+
+        // 当现代化 UI（Modern UI）文本引擎已接管原版 Font 时，直接让权给 Modern UI 渲染，避免加载无用字库并保留真粗体与 SDF 缩放
+        if (isModernUiTextEngineActive()) {
+            QuestMarkdown.LOGGER.info("Detected Modern UI text engine; delegating Quest Markdown text rendering to Modern UI");
+            return;
+        }
 
         if (mode() != QuestMarkdownClientConfig.FontMode.SMOOTH_SYSTEM) {
             return;
