@@ -1,7 +1,10 @@
 package com.quest_markdown.mixin;
 
+import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.client.ClientMarkdownCache;
 import com.quest_markdown.client.MarkdownEditorActions;
+import com.quest_markdown.client.markdown.FtbNativeBlockHost;
+import com.quest_markdown.client.markdown.FtbNativeBlockParser;
 import com.quest_markdown.client.markdown.MarkdownWidgetRenderer;
 import com.quest_markdown.client.markdown.QuestAutoWidthHelper;
 import com.quest_markdown.client.markdown.VanillaDescriptionMathParser;
@@ -15,6 +18,8 @@ import dev.ftb.mods.ftblibrary.ui.ModalPanel;
 import dev.ftb.mods.ftblibrary.ui.Panel;
 import dev.ftb.mods.ftblibrary.ui.TextField;
 import dev.ftb.mods.ftblibrary.ui.Widget;
+import dev.ftb.mods.ftblibrary.util.client.ImageComponent;
+import dev.ftb.mods.ftbquests.client.gui.ImageComponentWidget;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import net.minecraft.ChatFormatting;
@@ -27,13 +32,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 // 在 ViewQuestPanel 展开渲染外部 Markdown 文档、支持原生描述行内/块级公式，并在编辑菜单中提供文档插入入口（1.20.1 Forge 标准 Mixin 版）
 @Mixin(value = ViewQuestPanel.class, remap = false)
-public abstract class ViewQuestPanelMixin extends ModalPanel {
+public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativeBlockHost {
+    @Unique
+    private static volatile Constructor<?> quest_markdown$descFieldCtor;
+
     @Shadow
     private Quest quest;
 
@@ -50,6 +60,11 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
 
     @Shadow
     private void appendToPage(List<String> list, List<String> toAdd, int pageNumber) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private ImageComponent findImageComponent(Component component) {
         throw new AssertionError();
     }
 
@@ -171,7 +186,7 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
                 if (doc.blocks().isEmpty()) {
                     targetPanel.add(widget);
                 } else {
-                    MarkdownWidgetRenderer.appendBlocks(targetPanel, doc.blocks(), this.panelText.getWidth(), docPath);
+                    MarkdownWidgetRenderer.appendBlocks(targetPanel, doc.blocks(), this.panelText.getWidth(), docPath, self);
                 }
             }
             case LOADING -> {
@@ -200,6 +215,72 @@ public abstract class ViewQuestPanelMixin extends ModalPanel {
     private ContextMenu quest_markdown$add_insert_markdown_menu(BaseScreen screen, List<ContextMenuItem> menuItems) {
         MarkdownEditorActions.addInsertMenuItem((ViewQuestPanel) (Object) this, menuItems, this::quest_markdown$appendMarkdownTag);
         return screen.openContextMenu(menuItems);
+    }
+
+    // 拦截来自外部 .md 内嵌 FTB 原生控件的误触发编辑（负哨兵行号），避免编辑模式下右键或双击破坏外部文档引用行
+    @Inject(method = "editDescLine", at = @At("HEAD"), cancellable = true)
+    private void quest_markdown$guard_embedded_ftb_edit(Widget widget, int line, boolean context, Object type, CallbackInfo ci) {
+        if (line <= FtbNativeBlockHost.EMBEDDED_FTB_READONLY_LINE) {
+            ci.cancel();
+        }
+    }
+
+    // 直接复用 1.20.1 FTB Quests 原生解析与控件（ImageComponentWidget 与 ViewQuestPanel$QuestDescriptionField）渲染 ```ftb 块内条目
+    @Override
+    public void quest_markdown$appendNativeFtbEntry(String rawEntry, int availableWidth) {
+        ViewQuestPanel self = (ViewQuestPanel) (Object) this;
+        Component parsed = FtbNativeBlockParser.parseRawEntry(rawEntry);
+        ImageComponent imageComponent = this.findImageComponent(parsed);
+        if (imageComponent != null) {
+            ImageComponentWidget imgWidget = new ImageComponentWidget(
+                    self,
+                    this.panelText,
+                    imageComponent,
+                    FtbNativeBlockHost.EMBEDDED_FTB_READONLY_LINE
+            );
+            if (imageComponent.fit && imgWidget.width > 0) {
+                double scale = (double) availableWidth / (double) imgWidget.width;
+                imgWidget.setSize((int) (imgWidget.width * scale), (int) (imgWidget.height * scale));
+            } else if (imageComponent.align == ImageComponent.ImageAlign.CENTER) {
+                imgWidget.setX((availableWidth - imgWidget.width) / 2);
+            } else if (imageComponent.align == ImageComponent.ImageAlign.RIGHT) {
+                imgWidget.setX(availableWidth - imgWidget.width);
+            } else {
+                imgWidget.setX(0);
+            }
+            this.panelText.add(imgWidget);
+            return;
+        }
+
+        TextField field = quest_markdown$createReadonlyDescriptionField(self, this.panelText);
+        field.setMaxWidth(availableWidth);
+        field.setSpacing(9);
+        field.setText(parsed);
+        field.setWidth(availableWidth);
+        this.panelText.add(field);
+    }
+
+    @Unique
+    private static TextField quest_markdown$createReadonlyDescriptionField(ViewQuestPanel self, BlankPanel panelText) {
+        try {
+            Constructor<?> ctor = quest_markdown$descFieldCtor;
+            if (ctor == null) {
+                Class<?> inner = Class.forName("dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel$QuestDescriptionField");
+                ctor = inner.getDeclaredConstructor(
+                        ViewQuestPanel.class,
+                        Panel.class,
+                        boolean.class,
+                        BiConsumer.class
+                );
+                ctor.setAccessible(true);
+                quest_markdown$descFieldCtor = ctor;
+            }
+            BiConsumer<Boolean, Widget> noop = (ctx, w) -> {};
+            return (TextField) ctor.newInstance(self, panelText, Boolean.FALSE, noop);
+        } catch (Throwable throwable) {
+            QuestMarkdown.LOGGER.warn("Failed to instantiate native QuestDescriptionField, falling back to TextField: {}", throwable.getMessage());
+            return new TextField(panelText);
+        }
     }
 
     @Unique

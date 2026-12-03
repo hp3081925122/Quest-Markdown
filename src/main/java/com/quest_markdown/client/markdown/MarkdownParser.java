@@ -39,7 +39,7 @@ public final class MarkdownParser {
                 continue;
             }
 
-            // 代码块 ```（自动识别 mermaid 流程图与 math/latex 公式块）
+            // 代码块 ```（自动识别 ftb 原生描述块、mermaid 流程图与 math/latex 公式块）
             if (trimmed.startsWith("```")) {
                 String language = trimmed.substring(3).trim();
                 List<String> codeLines = new ArrayList<>();
@@ -51,7 +51,12 @@ public final class MarkdownParser {
                 if (i < lines.length) {
                     i++;
                 }
-                if ("mermaid".equalsIgnoreCase(language) && MermaidFlowchartRenderer.isSupportedFlowchart(codeLines)) {
+                if (FtbNativeBlockParser.isFtbBlockLanguage(language)) {
+                    List<String> entries = FtbNativeBlockParser.splitEntries(codeLines);
+                    if (!entries.isEmpty()) {
+                        blocks.add(new MarkdownBlock.FtbNativeBlock(entries));
+                    }
+                } else if ("mermaid".equalsIgnoreCase(language) && MermaidFlowchartRenderer.isSupportedFlowchart(codeLines)) {
                     blocks.add(new MarkdownBlock.MermaidBlock(codeLines));
                 } else if ("math".equalsIgnoreCase(language) || "latex".equalsIgnoreCase(language) || "tex".equalsIgnoreCase(language)) {
                     blocks.add(new MarkdownBlock.MathBlock(String.join("\n", codeLines).trim()));
