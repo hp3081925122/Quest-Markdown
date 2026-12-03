@@ -15,7 +15,8 @@ public sealed interface MarkdownBlock permits
         MarkdownBlock.MermaidBlock,
         MarkdownBlock.HorizontalRule,
         MarkdownBlock.ImageBlock,
-        MarkdownBlock.TableBlock {
+        MarkdownBlock.TableBlock,
+        MarkdownBlock.FtbNativeBlock {
 
     enum Alignment {
         LEFT,
@@ -76,5 +77,9 @@ public sealed interface MarkdownBlock permits
             List<Alignment> alignments,
             List<List<List<InlineRun>>> rows
     ) implements MarkdownBlock {
+    }
+
+    // 嵌入于 Markdown 中的原生 FTB Quests 描述围栏块（```ftb / ```ftbq）
+    record FtbNativeBlock(List<String> entries) implements MarkdownBlock {
     }
 }
