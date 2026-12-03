@@ -91,8 +91,8 @@ public final class RenderedImageCache {
 
         NativeImage nativeImage = toNativeImage(image);
         DynamicTexture texture = new DynamicTexture(nativeImage);
-        // 高清图开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
-        texture.setFilter(Math.max(width, height) >= 48, false);
+        // 超采样矢量/公式图与高清大图统一开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
+        texture.setFilter(output.scale() > 1.01F || Math.max(width, height) >= 48, false);
         ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
                 "rendered/" + namespaceTag + "_" + COUNTER.incrementAndGet()

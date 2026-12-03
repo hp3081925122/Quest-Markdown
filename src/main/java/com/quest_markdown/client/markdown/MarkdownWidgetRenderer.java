@@ -635,6 +635,8 @@ public final class MarkdownWidgetRenderer {
                         int drawX = Math.round(sx + 2.0F);
                         int drawY = Math.round(drawBaseY + curLineY + (lh - drawH) / 2.0F);
                         RenderSystem.enableBlend();
+                        RenderSystem.defaultBlendFunc();
+                        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
                         graphics.blit(
                                 tex.textureId(),
                                 drawX,
@@ -1061,6 +1063,8 @@ public final class MarkdownWidgetRenderer {
                 int drawX = x + Math.max(PAD_X, (w - drawWidth) / 2);
                 int drawY = y + Math.max(PAD_Y, (h - drawHeight) / 2);
                 RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
                 graphics.blit(
                         texture.textureId(),
                         drawX,
@@ -1165,6 +1169,8 @@ public final class MarkdownWidgetRenderer {
                 int drawX = x + Math.max(PAD_X, (w - drawWidth) / 2);
                 int drawY = y + Math.max(PAD_Y, (h - drawHeight) / 2);
                 RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
                 graphics.blit(
                         texture.textureId(),
                         drawX,
