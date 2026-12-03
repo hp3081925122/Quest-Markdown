@@ -93,11 +93,11 @@ public final class RenderedImageCache {
 
         NativeImage nativeImage = toNativeImage(image);
         int seq = COUNTER.incrementAndGet();
-        // 高清图开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
+        // 超采样矢量/公式图与高清大图统一开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
         DynamicTexture texture = createDynamicTexture(
                 "qm_" + namespaceTag + "_" + seq,
                 nativeImage,
-                Math.max(width, height) >= 48
+                output.scale() > 1.01F || Math.max(width, height) >= 48
         );
         Identifier textureId = Identifier.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
