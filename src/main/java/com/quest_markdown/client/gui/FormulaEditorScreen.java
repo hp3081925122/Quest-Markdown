@@ -274,7 +274,10 @@ public final class FormulaEditorScreen extends BaseScreen {
         graphics.fill(x + 1, y + 1, x + w - 1, y + 22, 0xFF232A36);
         graphics.fill(x + 1, y + 22, x + w - 1, y + 23, 0xFF364152);
         Font font = MarkdownFontManager.boldFont();
-        graphics.drawString(font, Component.translatable("quest_markdown.formula.title"), x + 8, y + 7, 0xFFEAF2FA, false);
+        Component title = MarkdownFontManager.isModernUiTextEngineActive()
+                ? Component.translatable("quest_markdown.formula.title").withStyle(ChatFormatting.BOLD)
+                : Component.translatable("quest_markdown.formula.title");
+        graphics.drawString(font, title, x + 8, y + 7, 0xFFEAF2FA, false);
     }
 
     @Override

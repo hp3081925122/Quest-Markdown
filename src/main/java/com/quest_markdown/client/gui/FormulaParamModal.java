@@ -16,6 +16,7 @@ import dev.ftb.mods.ftblibrary.ui.TextBox;
 import dev.ftb.mods.ftblibrary.ui.Theme;
 import dev.ftb.mods.ftblibrary.ui.input.Key;
 import dev.ftb.mods.ftblibrary.ui.input.MouseButton;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -331,7 +332,10 @@ public final class FormulaParamModal extends ModalPanel {
         graphics.fill(x + 1, y + 20, x + w - 1, y + 21, 0xFF3E4C63);
 
         Font bold = MarkdownFontManager.boldFont();
-        String title = (editExisting ? "修改 " : "插入 ") + kind.defaultName();
+        String rawTitle = (editExisting ? "修改 " : "插入 ") + kind.defaultName();
+        Component title = MarkdownFontManager.isModernUiTextEngineActive()
+                ? Component.literal(rawTitle).withStyle(ChatFormatting.BOLD)
+                : Component.literal(rawTitle);
         graphics.drawString(bold, title, x + 8, y + 6, 0xFFF0F6FC, false);
 
         // 非网格模式绘制各输入框上方小标签
