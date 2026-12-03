@@ -286,7 +286,9 @@ public final class MarkdownWidgetRenderer {
                 // 使用系统独立粗体字形文件，不叠原版位移假粗体
                 font = MarkdownFontManager.boldFont();
                 applyVanillaBold = false;
-            } else if (isHeading && MarkdownFontManager.mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_DEFAULT) {
+            } else if (isHeading
+                    && MarkdownFontManager.mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_DEFAULT
+                    && !MarkdownFontManager.isModernUiTextEngineActive()) {
                 // 原版 8px 英文位图在放大标题中叠假粗体会发糊，改由字号与亮色体现层级
                 font = MarkdownFontManager.bodyFont();
                 applyVanillaBold = false;
@@ -818,7 +820,7 @@ public final class MarkdownWidgetRenderer {
 
         private HeadingWidget(Panel panel, MarkdownBlock.Heading heading, int width) {
             super(panel);
-            boolean smooth = MarkdownFontManager.isSmoothActive();
+            boolean smooth = MarkdownFontManager.isSmoothActive() || MarkdownFontManager.isModernUiTextEngineActive();
             this.scale = switch (heading.level()) {
                 case 1 -> smooth ? 1.50F : 1.50F;
                 case 2 -> smooth ? 1.28F : 1.25F;

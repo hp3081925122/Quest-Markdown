@@ -56,7 +56,9 @@ public abstract class MultilineTextEditorToolbarMixin extends Panel {
                 public void draw(GuiGraphicsExtractor graphics, Theme theme, int x, int y, int w, int h) {
                     theme.drawButton(graphics, x, y, w, h, getWidgetType());
                     Font font = MarkdownFontManager.boldFont();
-                    String sym = "∑";
+                    Component sym = MarkdownFontManager.isModernUiTextEngineActive()
+                            ? Component.literal("∑").withStyle(ChatFormatting.BOLD)
+                            : Component.literal("∑");
                     int tw = font.width(sym);
                     int tx = x + Math.max(1, (w - tw) / 2);
                     int ty = y + Math.max(1, (h - font.lineHeight) / 2);
