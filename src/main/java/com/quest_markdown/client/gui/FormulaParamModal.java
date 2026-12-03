@@ -369,6 +369,8 @@ public final class FormulaParamModal extends ModalPanel {
             int drawX = px + (pw - drawW) / 2;
             int drawY = previewTop + Math.max(0, (ph - drawH) / 2);
             RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             graphics.blit(previewTexId, drawX, drawY, drawW, drawH, 0.0F, 0.0F, previewTexW, previewTexH, previewTexW, previewTexH);
         }
     }

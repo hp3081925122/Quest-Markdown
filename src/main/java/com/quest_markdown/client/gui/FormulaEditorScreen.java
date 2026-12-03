@@ -720,6 +720,8 @@ public final class FormulaEditorScreen extends BaseScreen {
                 int drawX = x + (w - drawW) / 2;
                 int drawY = contentTop + Math.max(0, (contentH - drawH) / 2);
                 RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
                 graphics.blit(
                         previewTexId,
                         drawX,
