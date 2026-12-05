@@ -5,6 +5,7 @@ import com.quest_markdown.QuestMarkdown;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
+import org.hp.hpslib.media.DynamicTextureUtil;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
@@ -90,12 +91,16 @@ public final class RenderedImageCache {
         }
 
         NativeImage nativeImage = toNativeImage(image);
-        DynamicTexture texture = new DynamicTexture(nativeImage);
+        int seq = COUNTER.incrementAndGet();
         // 超采样矢量/公式图与高清大图统一开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
-        texture.setFilter(output.scale() > 1.01F || Math.max(width, height) >= 48, false);
+        DynamicTexture texture = DynamicTextureUtil.createDynamicTexture(
+                "qm_" + namespaceTag + "_" + seq,
+                nativeImage,
+                output.scale() > 1.01F || Math.max(width, height) >= 48
+        );
         ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(
                 QuestMarkdown.MOD_ID,
-                "rendered/" + namespaceTag + "_" + COUNTER.incrementAndGet()
+                "rendered/" + namespaceTag + "_" + seq
         );
         minecraft.getTextureManager().register(textureId, texture);
 
@@ -112,23 +117,9 @@ public final class RenderedImageCache {
         return entry;
     }
 
-    // 将 Java2D BufferedImage（ARGB）转换为 Minecraft NativeImage（小端序 ABGR）
+    // 委托 HPSlib 将 Java2D BufferedImage（ARGB）转换为 Minecraft NativeImage
     public static NativeImage toNativeImage(BufferedImage image) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, width, height, false);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int argb = image.getRGB(x, y);
-                int a = (argb >>> 24) & 0xFF;
-                int r = (argb >>> 16) & 0xFF;
-                int g = (argb >>> 8) & 0xFF;
-                int b = argb & 0xFF;
-                int abgr = (a << 24) | (b << 16) | (g << 8) | r;
-                nativeImage.setPixelRGBA(x, y, abgr);
-            }
-        }
-        return nativeImage;
+        return DynamicTextureUtil.toNativeImage(image);
     }
 
     public static synchronized void clearAll() {

@@ -55,6 +55,7 @@ configurations {
 }
 
 dependencies {
+    implementation "org.hp.hpslib:hpslib:${hpslib_version}"
     implementation("org.scilab.forge:jlatexmath:1.0.7")
     additionalRuntimeClasspath("org.scilab.forge:jlatexmath:1.0.7")
     jarJar("org.scilab.forge:jlatexmath:1.0.7")
@@ -96,7 +97,8 @@ def generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             mod_name                : mod_name,
             mod_license             : mod_license,
             mod_version             : mod_version,
-            mod_authors             : mod_authors
+            mod_authors             : mod_authors,
+            hpslib_version_range    : hpslib_version_range
     ]
 
     inputs.properties replace_properties
