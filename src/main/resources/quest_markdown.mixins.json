@@ -7,8 +7,6 @@
     "QuestMixin"
   ],
   "client": [
-    "MultilineTextEditorScreenAccessor",
-    "MultilineTextEditorToolbarMixin",
     "TextFieldAccessor",
     "ViewQuestPanelMixin"
   ],

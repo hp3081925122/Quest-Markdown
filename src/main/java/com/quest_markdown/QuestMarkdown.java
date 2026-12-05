@@ -1,16 +1,19 @@
 package com.quest_markdown;
 
 import com.mojang.logging.LogUtils;
+import com.quest_markdown.client.QuestMarkdownEditorMenu;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import com.quest_markdown.config.QuestMarkdownConfig;
 import com.quest_markdown.doc.MarkdownDocumentRepository;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -26,6 +29,9 @@ public final class QuestMarkdown {
         modContainer.registerConfig(ModConfig.Type.COMMON, QuestMarkdownConfig.SPEC);
         modContainer.registerConfig(ModConfig.Type.CLIENT, QuestMarkdownClientConfig.SPEC);
         modEventBus.addListener(QuestMarkdownNetwork::register);
+        if (FMLEnvironment.getDist() == Dist.CLIENT) {
+            modEventBus.addListener(QuestMarkdownEditorMenu::clientSetup);
+        }
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
     }

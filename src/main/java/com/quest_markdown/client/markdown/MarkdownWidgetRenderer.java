@@ -2,6 +2,7 @@ package com.quest_markdown.client.markdown;
 
 import com.quest_markdown.client.ClientAssetCache;
 import com.quest_markdown.client.gui.FormulaEditorLauncher;
+import org.hp.hpslib.media.AnimatedGifCache;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import dev.ftb.mods.ftblibrary.client.gui.input.MouseButton;
 import dev.ftb.mods.ftblibrary.client.gui.theme.Theme;
@@ -1461,7 +1462,7 @@ public final class MarkdownWidgetRenderer {
             try (InputStream stream = resOpt.get().open()) {
                 byte[] bytes = stream.readAllBytes();
                 if (AnimatedGifCache.isGifBytes(bytes) || loc.getPath().toLowerCase(Locale.ROOT).endsWith(".gif")) {
-                    AnimatedGifCache.DecodedGif decoded = AnimatedGifCache.getOrDecode("res_gif|" + loc, bytes);
+                    AnimatedGifCache.DecodedGif decoded = AnimatedGifCache.getOrDecode("qm:res_gif|" + loc, bytes);
                     return new ResolvedResource(null, decoded);
                 }
                 RenderedImageCache.RenderedTexture tex = RenderedImageCache.getOrCreate("res_img", loc.toString(), () -> {
