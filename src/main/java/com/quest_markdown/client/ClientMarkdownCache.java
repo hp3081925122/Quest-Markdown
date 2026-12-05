@@ -109,7 +109,7 @@ public final class ClientMarkdownCache {
         LAST_REQUEST_TIME.clear();
         MarkdownFontManager.invalidate();
         com.quest_markdown.client.markdown.RenderedImageCache.clearAll();
-        com.quest_markdown.client.markdown.AnimatedGifCache.clearAll();
+        org.hp.hpslib.media.AnimatedGifCache.clearPrefix("qm:");
         ClientAssetCache.clearAll();
         refreshActivePanel();
     }
@@ -118,7 +118,7 @@ public final class ClientMarkdownCache {
         CACHE.clear();
         LAST_REQUEST_TIME.clear();
         com.quest_markdown.client.markdown.RenderedImageCache.clearAll();
-        com.quest_markdown.client.markdown.AnimatedGifCache.clearAll();
+        org.hp.hpslib.media.AnimatedGifCache.clearPrefix("qm:");
         ClientAssetCache.clearAll();
     }
 

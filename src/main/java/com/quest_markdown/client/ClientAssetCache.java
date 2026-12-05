@@ -1,6 +1,6 @@
 package com.quest_markdown.client;
 
-import com.quest_markdown.client.markdown.AnimatedGifCache;
+import org.hp.hpslib.media.AnimatedGifCache;
 import com.quest_markdown.client.markdown.RenderedImageCache;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import net.minecraft.client.Minecraft;
@@ -88,7 +88,7 @@ public final class ClientAssetCache {
         }
 
         byte[] data = payload.bytes();
-        String versionKey = "local_asset|" + key + "|" + payload.lastModified();
+        String versionKey = "qm:local_asset|" + key + "|" + payload.lastModified();
         if (AnimatedGifCache.isGifBytes(data) || path.toLowerCase().endsWith(".gif")) {
             AnimatedGifCache.DecodedGif gif = AnimatedGifCache.getOrDecode(versionKey, data);
             CachedAsset entry = gif.isReady()

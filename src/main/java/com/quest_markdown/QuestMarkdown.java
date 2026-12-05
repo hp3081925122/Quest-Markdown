@@ -1,18 +1,22 @@
 package com.quest_markdown;
 
 import com.mojang.logging.LogUtils;
+import com.quest_markdown.client.QuestMarkdownEditorMenu;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import com.quest_markdown.config.QuestMarkdownConfig;
 import com.quest_markdown.doc.MarkdownDocumentRepository;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 
 @Mod(QuestMarkdown.MOD_ID)
@@ -26,6 +30,10 @@ public final class QuestMarkdown {
         QuestMarkdownNetwork.register();
         MinecraftForge.EVENT_BUS.addListener(this::onServerStarted);
         MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        DistExecutor.unsafeRunWhenOn(
+                Dist.CLIENT,
+                () -> () -> FMLJavaModLoadingContext.get().getModEventBus().addListener(QuestMarkdownEditorMenu::clientSetup)
+        );
     }
 
     private void onServerStarted(ServerStartedEvent event) {

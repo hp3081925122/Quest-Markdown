@@ -74,6 +74,7 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    implementation "org.hp.hpslib:hpslib:${hpslib_version}"
 
     minecraftLibrary "org.scilab.forge:jlatexmath:${jlatexmath_version}"
     jarJar("org.scilab.forge:jlatexmath:${jlatexmath_version}") {
@@ -122,7 +123,8 @@ tasks.named('processResources', ProcessResources).configure {
             mod_name                : mod_name,
             mod_license             : mod_license,
             mod_version             : mod_version,
-            mod_authors             : mod_authors
+            mod_authors             : mod_authors,
+            hpslib_version_range    : hpslib_version_range
     ]
 
     inputs.properties replace_properties

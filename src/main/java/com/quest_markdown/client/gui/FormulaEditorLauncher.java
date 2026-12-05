@@ -8,7 +8,7 @@ import dev.ftb.mods.ftblibrary.ui.MultilineTextBox;
 import dev.ftb.mods.ftbquests.client.gui.MultilineTextEditorScreen;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.quest.Quest;
-import com.quest_markdown.mixin.MultilineTextEditorScreenAccessor;
+import org.hp.hpslib.ftbquests.editor.QuestDescriptionEditorAccess;
 import net.minecraft.client.gui.components.Whence;
 import org.jetbrains.annotations.Nullable;
 
@@ -29,7 +29,7 @@ public final class FormulaEditorLauncher {
             MultilineTextEditorScreen editorScreen,
             @Nullable FormulaOccurrence explicitTarget
     ) {
-        MultilineTextBox textBox = ((MultilineTextEditorScreenAccessor) editorScreen).quest_markdown$getTextBox();
+        MultilineTextBox textBox = ((QuestDescriptionEditorAccess) editorScreen).hpslib$getTextBox();
         if (textBox == null) {
             return;
         }

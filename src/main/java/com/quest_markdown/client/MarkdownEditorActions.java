@@ -6,6 +6,7 @@ import dev.ftb.mods.ftblibrary.config.ui.EditStringConfigOverlay;
 import dev.ftb.mods.ftblibrary.icon.Icons;
 import dev.ftb.mods.ftblibrary.ui.BaseScreen;
 import dev.ftb.mods.ftblibrary.ui.ContextMenuItem;
+import dev.ftb.mods.ftblibrary.ui.Panel;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.net.EditObjectMessage;
 import dev.ftb.mods.ftbquests.quest.Quest;
@@ -33,7 +34,7 @@ public final class MarkdownEditorActions {
         ));
     }
 
-    public static void openDocumentPicker(ViewQuestPanel panel, Consumer<String> appendTag) {
+    public static void openDocumentPicker(Panel panel, Consumer<String> appendTag) {
         ClientMarkdownCache.requestDocumentList(documents -> {
             BaseScreen gui = panel.getGui();
             if (gui == null) {
@@ -65,7 +66,7 @@ public final class MarkdownEditorActions {
         });
     }
 
-    private static void openManualPathInput(ViewQuestPanel panel, Consumer<String> appendTag) {
+    private static void openManualPathInput(Panel panel, Consumer<String> appendTag) {
         BaseScreen gui = panel.getGui();
         if (gui == null) {
             return;
