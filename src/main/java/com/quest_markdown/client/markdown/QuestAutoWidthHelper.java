@@ -27,14 +27,19 @@ public final class QuestAutoWidthHelper {
         }
         Set<String> uniqueDocs = new LinkedHashSet<>();
         for (String rawLine : quest.getRawDescription()) {
-            MarkdownDocumentReference.parse(rawLine).ifPresent(uniqueDocs::add);
+            if (rawLine != null && rawLine.indexOf(':') >= 0) {
+                MarkdownDocumentReference.parse(rawLine).ifPresent(uniqueDocs::add);
+            }
         }
         if (uniqueDocs.isEmpty()) {
             for (Component component : quest.getDescription()) {
-                MarkdownDocumentReference.parse(component.getString()).ifPresent(uniqueDocs::add);
+                String plain = component.getString();
+                if (plain.indexOf(':') >= 0) {
+                    MarkdownDocumentReference.parse(plain).ifPresent(uniqueDocs::add);
+                }
             }
         }
-        return new ArrayList<>(uniqueDocs);
+        return uniqueDocs.isEmpty() ? List.of() : new ArrayList<>(uniqueDocs);
     }
 
     // 在 ViewQuestPanel.addWidgets() 开头预取文档并在编辑模式下按规则自动应用一次 min_width
@@ -119,6 +124,7 @@ public final class QuestAutoWidthHelper {
 
         int maxEstimated = 0;
         boolean anyReady = false;
+        String fontSignature = MarkdownFontManager.currentSignature();
         for (String docPath : docs) {
             ClientMarkdownCache.CachedDocument cached = triggerFetch
                     ? ClientMarkdownCache.getOrRequest(docPath, panel)
@@ -129,7 +135,27 @@ public final class QuestAutoWidthHelper {
             }
             if (cached.status() == ClientMarkdownCache.Status.READY && !cached.blocks().isEmpty()) {
                 anyReady = true;
-                int est = MarkdownWidgetRenderer.estimatePreferredWindowWidth(cached.blocks(), minWidth, maxWidth);
+                Integer cachedEst = ClientMarkdownCache.getCachedEstimatedWidth(
+                        docPath,
+                        cached.lastModified(),
+                        fontSignature,
+                        minWidth,
+                        maxWidth
+                );
+                int est;
+                if (cachedEst != null) {
+                    est = cachedEst;
+                } else {
+                    est = MarkdownWidgetRenderer.estimatePreferredWindowWidth(cached.blocks(), minWidth, maxWidth);
+                    ClientMarkdownCache.putCachedEstimatedWidth(
+                            docPath,
+                            cached.lastModified(),
+                            fontSignature,
+                            minWidth,
+                            maxWidth,
+                            est
+                    );
+                }
                 maxEstimated = Math.max(maxEstimated, est);
             }
         }

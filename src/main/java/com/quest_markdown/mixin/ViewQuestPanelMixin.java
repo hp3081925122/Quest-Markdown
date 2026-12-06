@@ -39,6 +39,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 
@@ -56,6 +57,9 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
 
     @Unique
     private int quest_markdown$currentDescLineIndex = -1;
+
+    @Unique
+    private long quest_markdown$addWidgetsStartNs = 0L;
 
     @Shadow
     private int getCurrentPage() {
@@ -79,11 +83,34 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
     // 在计算窗口宽度前预取 Markdown 文档，并在编辑模式下按规则自动写入一次推荐的 min_width
     @Inject(method = "addWidgets", at = @At("HEAD"))
     private void quest_markdown$prepare_auto_window_width(CallbackInfo ci) {
+        this.quest_markdown$addWidgetsStartNs = System.nanoTime();
         if (this.quest == null) {
             return;
         }
         boolean canEdit = this.quest.getQuestFile() != null && this.quest.getQuestFile().canEdit();
         QuestAutoWidthHelper.prepareAndApplyAutoWidth(this.quest, (ViewQuestPanel) (Object) this, canEdit);
+    }
+
+    @Inject(method = "addWidgets", at = @At("TAIL"))
+    private void quest_markdown$log_add_widgets_timing(CallbackInfo ci) {
+        if (this.quest == null || this.quest_markdown$addWidgetsStartNs <= 0L) {
+            return;
+        }
+        double elapsedMs = (System.nanoTime() - this.quest_markdown$addWidgetsStartNs) / 1_000_000.0D;
+        this.quest_markdown$addWidgetsStartNs = 0L;
+        if (elapsedMs >= 10.0D) {
+            QuestMarkdown.LOGGER.info(
+                    "ViewQuestPanel.addWidgets for quest {} took {} ms",
+                    this.quest.getCodeString(),
+                    String.format(Locale.ROOT, "%.2f", elapsedMs)
+            );
+        } else {
+            QuestMarkdown.LOGGER.debug(
+                    "ViewQuestPanel.addWidgets for quest {} took {} ms",
+                    this.quest.getCodeString(),
+                    String.format(Locale.ROOT, "%.2f", elapsedMs)
+            );
+        }
     }
 
     // 当任务未显式设置 min_width（为 0）时使用文档推荐宽度兜底；并对引用 Markdown 的任务限制不超过当前屏幕可用宽度
@@ -194,7 +221,16 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
                 if (doc.blocks().isEmpty()) {
                     original.call(targetPanel, widget);
                 } else {
+                    long renderStartNs = System.nanoTime();
                     MarkdownWidgetRenderer.appendBlocks(targetPanel, doc.blocks(), this.panelText.getWidth(), docPath, self);
+                    double renderMs = (System.nanoTime() - renderStartNs) / 1_000_000.0D;
+                    QuestMarkdown.LOGGER.info(
+                            "Appended Markdown blocks for '{}' ({} blocks, width={}) in {} ms",
+                            docPath,
+                            doc.blocks().size(),
+                            this.panelText.getWidth(),
+                            String.format(Locale.ROOT, "%.2f", renderMs)
+                    );
                 }
             }
             case LOADING -> {
