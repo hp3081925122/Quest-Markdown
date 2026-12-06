@@ -11,16 +11,86 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.util.Locale;
 
-// 基于 JLaTeXMath 的离屏 LaTeX 数学公式渲染器，支持块级/行内公式、自动继承文字颜色与深底亮字清晰度增强
+// 基于 JLaTeXMath 的离屏 LaTeX 数学公式渲染器，支持块级/行内公式、自动继承文字颜色、后台预热与深底亮字清晰度增强
 public final class LatexMathRenderer {
     private static final float SUPERSAMPLE = 3.0F;
     private static final int DEFAULT_FORMULA_RGB = 0xFFFFFF;
     // 行内公式笔画极细，在 sRGB 深色背景上需要更强的覆盖率 Gamma 补偿，避免与旁边正常文字对比显得发灰发透明
     private static final double INLINE_ALPHA_GAMMA = 0.52D;
     private static final double DISPLAY_ALPHA_GAMMA = 0.62D;
+    // 保护 JLaTeXMath 内部共享缓存，防止后台预热/预渲染与主线程并发调用时出现竞态
+    private static final Object LATEX_LOCK = new Object();
+    private static volatile boolean warmedUp = false;
 
     private LatexMathRenderer() {
+    }
+
+    public static void warmup() {
+        if (warmedUp) {
+            return;
+        }
+        long startNs = System.nanoTime();
+        synchronized (LATEX_LOCK) {
+            if (warmedUp) {
+                return;
+            }
+            try {
+                TeXFormula probe = new TeXFormula("x=\\frac{1}{2}");
+                TeXIcon icon = probe.createTeXIcon(TeXConstants.STYLE_TEXT, 18.0F);
+                icon.setInsets(new Insets(1, 1, 1, 1));
+                icon.setForeground(Color.WHITE);
+                BufferedImage img = new BufferedImage(
+                        Math.max(1, icon.getIconWidth()),
+                        Math.max(1, icon.getIconHeight()),
+                        BufferedImage.TYPE_INT_ARGB
+                );
+                Graphics2D g2 = img.createGraphics();
+                try {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    icon.paintIcon(null, g2, 0, 0);
+                } finally {
+                    g2.dispose();
+                }
+                warmedUp = true;
+                double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0D;
+                QuestMarkdown.LOGGER.info(
+                        "Warmed up JLaTeXMath renderer in {} ms",
+                        String.format(Locale.ROOT, "%.2f", elapsedMs)
+                );
+            } catch (Throwable throwable) {
+                QuestMarkdown.LOGGER.warn("Failed to warm up JLaTeXMath renderer: {}", throwable.getMessage());
+            }
+        }
+    }
+
+    public static void preRenderBlock(String latex, @Nullable Integer rgbColor) {
+        String trimmed = latex == null ? "" : latex.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        int rgb = rgbColor != null ? (rgbColor & 0xFFFFFF) : DEFAULT_FORMULA_RGB;
+        String key = Integer.toHexString(rgb) + "|" + trimmed;
+        if (RenderedImageCache.hasCachedOrPreRendered("math_block", key)) {
+            return;
+        }
+        RenderedImageCache.RenderOutput out = render(trimmed, 16.0F * SUPERSAMPLE, TeXConstants.STYLE_DISPLAY, 8, new Color(rgb), DISPLAY_ALPHA_GAMMA);
+        RenderedImageCache.putPreRendered("math_block", key, out);
+    }
+
+    public static void preRenderInline(String latex, @Nullable Integer rgbColor) {
+        String trimmed = latex == null ? "" : latex.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        int rgb = rgbColor != null ? (rgbColor & 0xFFFFFF) : DEFAULT_FORMULA_RGB;
+        String key = Integer.toHexString(rgb) + "|" + trimmed;
+        if (RenderedImageCache.hasCachedOrPreRendered("math_inline", key)) {
+            return;
+        }
+        RenderedImageCache.RenderOutput out = render(trimmed, 12.5F * SUPERSAMPLE, TeXConstants.STYLE_TEXT, 3, new Color(rgb), INLINE_ALPHA_GAMMA);
+        RenderedImageCache.putPreRendered("math_inline", key, out);
     }
 
     public static RenderedImageCache.RenderedTexture getBlockFormula(String latex) {
@@ -74,45 +144,48 @@ public final class LatexMathRenderer {
         if (latex.isEmpty()) {
             return RenderedImageCache.RenderOutput.error("Empty LaTeX formula");
         }
-        try {
-            TeXFormula formula = new TeXFormula(latex);
-            TeXIcon icon = formula.createTeXIcon(style, pointSize);
-            icon.setInsets(new Insets(inset, inset, inset, inset));
-            icon.setForeground(color);
-
-            int width = Math.max(1, icon.getIconWidth());
-            int height = Math.max(1, icon.getIconHeight());
-            if (width > 4096 || height > 4096) {
-                return RenderedImageCache.RenderOutput.error("Formula image too large");
-            }
-
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g2 = image.createGraphics();
+        synchronized (LATEX_LOCK) {
             try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-                icon.paintIcon(null, g2, 0, 0);
-            } finally {
-                g2.dispose();
-            }
+                TeXFormula formula = new TeXFormula(latex);
+                TeXIcon icon = formula.createTeXIcon(style, pointSize);
+                icon.setInsets(new Insets(inset, inset, inset, inset));
+                icon.setForeground(color);
 
-            boolean multiColor = postProcessFormulaImage(image, color.getRGB() & 0xFFFFFF, alphaGamma);
-            QuestMarkdown.LOGGER.debug(
-                    "Rendered LaTeX formula (style={}, pt={}, ss={}, rgb=#{}, size={}x{}, gamma={}, multiColor={})",
-                    style == TeXConstants.STYLE_DISPLAY ? "display" : "text",
-                    pointSize,
-                    SUPERSAMPLE,
-                    String.format("%06X", color.getRGB() & 0xFFFFFF),
-                    width,
-                    height,
-                    alphaGamma,
-                    multiColor
-            );
-            return RenderedImageCache.RenderOutput.ok(image, SUPERSAMPLE);
-        } catch (Throwable throwable) {
-            return RenderedImageCache.RenderOutput.error(throwable.getMessage());
+                int width = Math.max(1, icon.getIconWidth());
+                int height = Math.max(1, icon.getIconHeight());
+                if (width > 4096 || height > 4096) {
+                    return RenderedImageCache.RenderOutput.error("Formula image too large");
+                }
+
+                BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = image.createGraphics();
+                try {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                    g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                    icon.paintIcon(null, g2, 0, 0);
+                } finally {
+                    g2.dispose();
+                }
+
+                warmedUp = true;
+                boolean multiColor = postProcessFormulaImage(image, color.getRGB() & 0xFFFFFF, alphaGamma);
+                QuestMarkdown.LOGGER.debug(
+                        "Rendered LaTeX formula (style={}, pt={}, ss={}, rgb=#{}, size={}x{}, gamma={}, multiColor={})",
+                        style == TeXConstants.STYLE_DISPLAY ? "display" : "text",
+                        pointSize,
+                        SUPERSAMPLE,
+                        String.format("%06X", color.getRGB() & 0xFFFFFF),
+                        width,
+                        height,
+                        alphaGamma,
+                        multiColor
+                );
+                return RenderedImageCache.RenderOutput.ok(image, SUPERSAMPLE);
+            } catch (Throwable throwable) {
+                return RenderedImageCache.RenderOutput.error(throwable.getMessage());
+            }
         }
     }
 

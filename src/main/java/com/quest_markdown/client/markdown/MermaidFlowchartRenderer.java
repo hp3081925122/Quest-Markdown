@@ -1,5 +1,7 @@
 package com.quest_markdown.client.markdown;
 
+import com.quest_markdown.QuestMarkdown;
+
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -63,11 +65,46 @@ public final class MermaidFlowchartRenderer {
     private static final Color LABEL_BORDER = new Color(0x47, 0x55, 0x69, 200);
     private static final Color TEXT_COLOR = new Color(0xED, 0xF2, 0xF7);
 
-    private static Font cachedNodeFont;
-    private static Font cachedLabelFont;
-    private static Font cachedTitleFont;
+    private static volatile Font cachedNodeFont;
+    private static volatile Font cachedLabelFont;
+    private static volatile Font cachedTitleFont;
+    private static final Object FONT_INIT_LOCK = new Object();
 
     private MermaidFlowchartRenderer() {
+    }
+
+    public static void warmup() {
+        if (cachedNodeFont != null) {
+            return;
+        }
+        long startNs = System.nanoTime();
+        ensureFonts();
+        BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D pg = probe.createGraphics();
+        try {
+            FontMetrics fm = pg.getFontMetrics(cachedNodeFont);
+            fm.stringWidth("A中");
+        } finally {
+            pg.dispose();
+        }
+        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0D;
+        QuestMarkdown.LOGGER.info(
+                "Warmed up Mermaid AWT font ({}) in {} ms",
+                cachedNodeFont != null ? cachedNodeFont.getFamily() : "unknown",
+                String.format(Locale.ROOT, "%.2f", elapsedMs)
+        );
+    }
+
+    public static void preRender(List<String> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+        String source = String.join("\n", lines);
+        if (RenderedImageCache.hasCachedOrPreRendered("mermaid", source)) {
+            return;
+        }
+        RenderedImageCache.RenderOutput out = renderFlowchart(lines);
+        RenderedImageCache.putPreRendered("mermaid", source, out);
     }
 
     public static boolean isSupportedFlowchart(List<String> lines) {
@@ -901,17 +938,22 @@ public final class MermaidFlowchartRenderer {
         if (cachedNodeFont != null) {
             return;
         }
-        String[] preferredNames = {"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SansSerif"};
-        String chosen = Font.SANS_SERIF;
-        for (String name : preferredNames) {
-            Font probe = new Font(name, Font.PLAIN, 12);
-            if (probe.getFamily().equalsIgnoreCase(name) || probe.canDisplay('中')) {
-                chosen = name;
-                break;
+        synchronized (FONT_INIT_LOCK) {
+            if (cachedNodeFont != null) {
+                return;
             }
+            String[] preferredNames = {"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SansSerif"};
+            String chosen = Font.SANS_SERIF;
+            for (String name : preferredNames) {
+                Font probe = new Font(name, Font.PLAIN, 12);
+                if (probe.getFamily().equalsIgnoreCase(name) || probe.canDisplay('中')) {
+                    chosen = name;
+                    break;
+                }
+            }
+            cachedLabelFont = new Font(chosen, Font.PLAIN, 10);
+            cachedTitleFont = new Font(chosen, Font.BOLD, 11);
+            cachedNodeFont = new Font(chosen, Font.PLAIN, 12);
         }
-        cachedNodeFont = new Font(chosen, Font.PLAIN, 12);
-        cachedLabelFont = new Font(chosen, Font.PLAIN, 10);
-        cachedTitleFont = new Font(chosen, Font.BOLD, 11);
     }
 }

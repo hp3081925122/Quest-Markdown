@@ -1,7 +1,7 @@
 package com.quest_markdown;
 
 import com.mojang.logging.LogUtils;
-import com.quest_markdown.client.QuestMarkdownEditorMenu;
+import com.quest_markdown.client.QuestMarkdownClientWarmup;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import com.quest_markdown.config.QuestMarkdownConfig;
 import com.quest_markdown.doc.MarkdownDocumentRepository;
@@ -32,7 +32,7 @@ public final class QuestMarkdown {
         MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
         DistExecutor.unsafeRunWhenOn(
                 Dist.CLIENT,
-                () -> () -> FMLJavaModLoadingContext.get().getModEventBus().addListener(QuestMarkdownEditorMenu::clientSetup)
+                () -> () -> QuestMarkdownClientWarmup.registerClientListeners(FMLJavaModLoadingContext.get().getModEventBus())
         );
     }
 
