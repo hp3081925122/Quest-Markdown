@@ -3,9 +3,12 @@ package com.quest_markdown.client.markdown;
 import com.mojang.blaze3d.font.GlyphProvider;
 import com.mojang.blaze3d.font.SpaceProvider;
 import com.mojang.blaze3d.font.TrueTypeGlyphProvider;
-import com.mojang.blaze3d.platform.TextureUtil;
+import com.mojang.blaze3d.font.UnbakedGlyph;
 import com.quest_markdown.QuestMarkdown;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
+import it.unimi.dsi.fastutil.ints.IntSets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GlyphSource;
@@ -17,28 +20,33 @@ import net.minecraft.client.gui.font.providers.FreeTypeUtil;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import net.neoforged.fml.loading.FMLPaths;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.freetype.FT_Face;
 import org.lwjgl.util.freetype.FreeType;
 
-import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-// 客户端 Markdown 专用字体管理器：支持按需加载系统高清 TrueType 字体（正文 / 独立粗体 / 等宽代码）
+// 客户端 Markdown 专用字体管理器（26.1.2 NeoForge）：支持后台预读、共享正文回退、95 字符轻量 FontSet 装配与热路径无锁读取
 public final class MarkdownFontManager {
     public static final Identifier UNIFORM_FONT_ID = Identifier.withDefaultNamespace("uniform");
 
     private static final Identifier SMOOTH_BODY_ID = Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_body");
     private static final Identifier SMOOTH_BOLD_ID = Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_bold");
     private static final Identifier SMOOTH_MONO_ID = Identifier.fromNamespaceAndPath(QuestMarkdown.MOD_ID, "smooth_mono");
+
+    private static final IntSet PROBE_ASCII_CODEPOINTS = buildAsciiProbeSet();
 
     private static final List<String> REGULAR_CANDIDATES = List.of(
             "C:/Windows/Fonts/msyh.ttc",
@@ -73,21 +81,158 @@ public final class MarkdownFontManager {
             "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"
     );
 
-    private static boolean initialized = false;
-    private static String lastSignature = "";
-    private static boolean modernUiChecked = false;
-    private static boolean modernUiTextEngineActive = false;
+    public record FontSnapshot(
+            String signature,
+            QuestMarkdownClientConfig.FontMode mode,
+            boolean modernUiActive,
+            boolean smoothActive,
+            boolean hasDedicatedBold,
+            @Nullable Font smoothBodyFont,
+            @Nullable Font smoothBoldFont,
+            @Nullable Font smoothMonoFont
+    ) {
+        public Font bodyFont() {
+            return smoothActive && smoothBodyFont != null ? smoothBodyFont : Minecraft.getInstance().font;
+        }
+
+        public Font boldFont() {
+            return smoothActive && smoothBoldFont != null ? smoothBoldFont : bodyFont();
+        }
+
+        public Font monoFont() {
+            return smoothActive && smoothMonoFont != null ? smoothMonoFont : bodyFont();
+        }
+
+        public Identifier activeVanillaFontId() {
+            return mode == QuestMarkdownClientConfig.FontMode.MINECRAFT_UNIFORM
+                    ? UNIFORM_FONT_ID
+                    : Identifier.withDefaultNamespace("default");
+        }
+    }
+
+    private static final class PreloadedFontBytes {
+        final String signature;
+        final float fontSize;
+        final float oversample;
+        final Path regularPath;
+        ByteBuffer regularBuffer;
+        @Nullable
+        final Path boldPath;
+        @Nullable
+        ByteBuffer boldBuffer;
+        @Nullable
+        final Path monoPath;
+        @Nullable
+        ByteBuffer monoBuffer;
+
+        PreloadedFontBytes(
+                String signature,
+                float fontSize,
+                float oversample,
+                Path regularPath,
+                ByteBuffer regularBuffer,
+                @Nullable Path boldPath,
+                @Nullable ByteBuffer boldBuffer,
+                @Nullable Path monoPath,
+                @Nullable ByteBuffer monoBuffer
+        ) {
+            this.signature = signature;
+            this.fontSize = fontSize;
+            this.oversample = oversample;
+            this.regularPath = regularPath;
+            this.regularBuffer = regularBuffer;
+            this.boldPath = boldPath;
+            this.boldBuffer = boldBuffer;
+            this.monoPath = monoPath;
+            this.monoBuffer = monoBuffer;
+        }
+
+        void releaseUnused() {
+            if (regularBuffer != null) {
+                MemoryUtil.memFree(regularBuffer);
+                regularBuffer = null;
+            }
+            if (boldBuffer != null) {
+                MemoryUtil.memFree(boldBuffer);
+                boldBuffer = null;
+            }
+            if (monoBuffer != null) {
+                MemoryUtil.memFree(monoBuffer);
+                monoBuffer = null;
+            }
+        }
+    }
+
+    private static final class FastLookupGlyphProvider implements GlyphProvider {
+        private final GlyphProvider primary;
+        @Nullable
+        private final GlyphProvider fallback;
+        private final IntSet probeGlyphs;
+
+        FastLookupGlyphProvider(GlyphProvider primary, @Nullable GlyphProvider fallback) {
+            this.primary = primary;
+            this.fallback = fallback;
+            this.probeGlyphs = selectProbeGlyphs(primary, fallback);
+        }
+
+        private static IntSet selectProbeGlyphs(GlyphProvider primary, @Nullable GlyphProvider fallback) {
+            if (primary.getGlyph('A') != null || primary.getGlyph('0') != null
+                    || (fallback != null && (fallback.getGlyph('A') != null || fallback.getGlyph('0') != null))) {
+                return PROBE_ASCII_CODEPOINTS;
+            }
+            IntOpenHashSet sample = new IntOpenHashSet(16);
+            for (int cp : primary.getSupportedGlyphs()) {
+                sample.add(cp);
+                if (sample.size() >= 16) {
+                    break;
+                }
+            }
+            return sample.isEmpty() ? PROBE_ASCII_CODEPOINTS : IntSets.unmodifiable(sample);
+        }
+
+        @Nullable
+        @Override
+        public UnbakedGlyph getGlyph(int codepoint) {
+            UnbakedGlyph glyph = primary.getGlyph(codepoint);
+            if (glyph != null) {
+                return glyph;
+            }
+            return fallback != null ? fallback.getGlyph(codepoint) : null;
+        }
+
+        @Override
+        public IntSet getSupportedGlyphs() {
+            return probeGlyphs;
+        }
+
+        @Override
+        public void close() {
+            // 底层 TrueTypeGlyphProvider 生命周期由 MarkdownFontManager.ownedProviders 统一释放
+        }
+    }
+
+    private static volatile FontSnapshot activeSnapshot;
+    private static volatile boolean modernUiChecked = false;
+    private static volatile boolean modernUiTextEngineActive = false;
+
+    private static final Object PRELOAD_LOCK = new Object();
+    @Nullable
+    private static PreloadedFontBytes preloadedBytes;
 
     private static FontSet bodyFontSet;
     private static FontSet boldFontSet;
     private static FontSet monoFontSet;
-
-    private static Font smoothBodyFont;
-    private static Font smoothBoldFont;
-    private static Font smoothMonoFont;
-    private static boolean hasDedicatedBoldFace = false;
+    private static final List<GlyphProvider> ownedProviders = new ArrayList<>();
 
     private MarkdownFontManager() {
+    }
+
+    private static IntSet buildAsciiProbeSet() {
+        IntOpenHashSet set = new IntOpenHashSet(95);
+        for (int cp = 32; cp <= 126; cp++) {
+            set.add(cp);
+        }
+        return IntSets.unmodifiable(set);
     }
 
     public static QuestMarkdownClientConfig.FontMode mode() {
@@ -95,15 +240,17 @@ public final class MarkdownFontManager {
     }
 
     public static boolean isModernUiTextEngineActive() {
+        if (modernUiChecked) {
+            return modernUiTextEngineActive;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.font == null) {
-            return false;
+            return detectModernUiModStatic();
         }
-        if (!modernUiChecked) {
-            modernUiChecked = true;
-            modernUiTextEngineActive = detectModernUiTextEngine(minecraft.font);
-        }
-        return modernUiTextEngineActive;
+        boolean detected = detectModernUiTextEngine(minecraft.font);
+        modernUiTextEngineActive = detected;
+        modernUiChecked = true;
+        return detected;
     }
 
     private static boolean detectModernUiTextEngine(Font font) {
@@ -114,6 +261,10 @@ public final class MarkdownFontManager {
             }
         } catch (Throwable ignored) {
         }
+        return detectModernUiModStatic();
+    }
+
+    private static boolean detectModernUiModStatic() {
         try {
             Class<?> modernUiMod = Class.forName("icyllis.modernui.mc.ModernUIMod");
             Object enabled = modernUiMod.getMethod("isTextEngineEnabled").invoke(null);
@@ -125,136 +276,318 @@ public final class MarkdownFontManager {
         return false;
     }
 
+    public static boolean isLoadedForCurrentConfig() {
+        FontSnapshot snap = activeSnapshot;
+        return snap != null && QuestMarkdownClientConfig.SPEC.isLoaded() && snap.signature().equals(buildConfigSignature());
+    }
+
+    public static FontSnapshot snapshot() {
+        FontSnapshot snap = activeSnapshot;
+        if (snap != null) {
+            return snap;
+        }
+        return ensureLoaded();
+    }
+
+    public static String currentSignature() {
+        return snapshot().signature();
+    }
+
     public static boolean isSmoothActive() {
-        ensureLoaded();
-        return mode() == QuestMarkdownClientConfig.FontMode.SMOOTH_SYSTEM && smoothBodyFont != null;
+        return snapshot().smoothActive();
     }
 
     public static boolean hasDedicatedBoldFont() {
-        ensureLoaded();
-        return isSmoothActive() && hasDedicatedBoldFace && smoothBoldFont != null;
+        return snapshot().hasDedicatedBold();
     }
 
     public static Font bodyFont() {
-        ensureLoaded();
-        if (isSmoothActive()) {
-            return smoothBodyFont;
-        }
-        return Minecraft.getInstance().font;
+        return snapshot().bodyFont();
     }
 
     public static Font boldFont() {
-        ensureLoaded();
-        if (isSmoothActive() && smoothBoldFont != null) {
-            return smoothBoldFont;
-        }
-        return bodyFont();
+        return snapshot().boldFont();
     }
 
     public static Font monoFont() {
-        ensureLoaded();
-        if (isSmoothActive() && smoothMonoFont != null) {
-            return smoothMonoFont;
-        }
-        return bodyFont();
+        return snapshot().monoFont();
     }
 
     public static Identifier activeVanillaFontId() {
-        return mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_UNIFORM
-                ? UNIFORM_FONT_ID
-                : Identifier.withDefaultNamespace("default");
+        return snapshot().activeVanillaFontId();
     }
 
-    public static synchronized void invalidate() {
-        closeFontSets();
-        initialized = false;
-        lastSignature = "";
-        modernUiChecked = false;
-        modernUiTextEngineActive = false;
-    }
-
-    private static synchronized void ensureLoaded() {
+    public static boolean preloadFontBytesAsync(String trigger) {
+        if (!QuestMarkdownClientConfig.SPEC.isLoaded()) {
+            return false;
+        }
+        if (isModernUiTextEngineActive() || mode() != QuestMarkdownClientConfig.FontMode.SMOOTH_SYSTEM) {
+            return false;
+        }
         String signature = buildConfigSignature();
-        if (initialized && signature.equals(lastSignature)) {
-            return;
+        FontSnapshot current = activeSnapshot;
+        if (current != null && signature.equals(current.signature())) {
+            return false;
         }
-        closeFontSets();
-        initialized = true;
-        lastSignature = signature;
-
-        // 当现代化 UI（Modern UI）文本引擎已接管原版 Font 时，直接让权给 Modern UI 渲染，避免加载无用字库并保留真粗体与 SDF 缩放
-        if (isModernUiTextEngineActive()) {
-            QuestMarkdown.LOGGER.info("Detected Modern UI text engine; delegating Quest Markdown text rendering to Modern UI");
-            return;
+        synchronized (PRELOAD_LOCK) {
+            if (preloadedBytes != null && signature.equals(preloadedBytes.signature)) {
+                return true;
+            }
         }
 
-        if (mode() != QuestMarkdownClientConfig.FontMode.SMOOTH_SYSTEM) {
-            return;
-        }
-
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft == null || minecraft.getTextureManager() == null) {
-            initialized = false;
-            return;
-        }
-
+        long startNs = System.nanoTime();
         float fontSize = QuestMarkdownClientConfig.SMOOTH_FONT_SIZE.get().floatValue();
         float oversample = QuestMarkdownClientConfig.SMOOTH_FONT_OVERSAMPLE.get().floatValue();
-
         Path regularPath = resolveFontPath(QuestMarkdownClientConfig.CUSTOM_FONT_PATH.get(), REGULAR_CANDIDATES);
         if (regularPath == null) {
-            QuestMarkdown.LOGGER.warn("No system TrueType font found; falling back to Minecraft default font for Quest Markdown");
-            return;
+            return false;
         }
         Path boldPath = resolveFontPath(QuestMarkdownClientConfig.CUSTOM_BOLD_FONT_PATH.get(), BOLD_CANDIDATES);
         Path monoPath = resolveFontPath(QuestMarkdownClientConfig.CUSTOM_MONO_FONT_PATH.get(), MONO_CANDIDATES);
 
-        bodyFontSet = createFontSet(minecraft, SMOOTH_BODY_ID, List.of(regularPath), fontSize, oversample);
-        if (bodyFontSet == null) {
+        if (boldPath != null && boldPath.equals(regularPath)) {
+            boldPath = null;
+        }
+        if (monoPath != null && (monoPath.equals(regularPath) || monoPath.equals(boldPath))) {
+            monoPath = null;
+        }
+
+        ByteBuffer regularBuf = readFileToNativeBuffer(regularPath);
+        if (regularBuf == null) {
+            return false;
+        }
+        ByteBuffer boldBuf = boldPath != null ? readFileToNativeBuffer(boldPath) : null;
+        ByteBuffer monoBuf = monoPath != null ? readFileToNativeBuffer(monoPath) : null;
+
+        long totalBytes = regularBuf.remaining()
+                + (boldBuf != null ? boldBuf.remaining() : 0L)
+                + (monoBuf != null ? monoBuf.remaining() : 0L);
+
+        PreloadedFontBytes ready = new PreloadedFontBytes(
+                signature,
+                fontSize,
+                oversample,
+                regularPath,
+                regularBuf,
+                boldBuf != null ? boldPath : null,
+                boldBuf,
+                monoBuf != null ? monoPath : null,
+                monoBuf
+        );
+
+        synchronized (PRELOAD_LOCK) {
+            FontSnapshot snapAfterRead = activeSnapshot;
+            if (snapAfterRead != null && signature.equals(snapAfterRead.signature())) {
+                ready.releaseUnused();
+                return false;
+            }
+            if (preloadedBytes != null) {
+                preloadedBytes.releaseUnused();
+            }
+            preloadedBytes = ready;
+        }
+
+        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0D;
+        QuestMarkdown.LOGGER.info(
+                "Preloaded Quest Markdown font files on background thread (trigger={}, bytes={} KB, time={} ms: body={}, bold={}, mono={})",
+                trigger,
+                totalBytes / 1024L,
+                String.format(Locale.ROOT, "%.2f", elapsedMs),
+                regularPath.getFileName(),
+                boldPath != null ? boldPath.getFileName() : "none",
+                monoPath != null ? monoPath.getFileName() : "none"
+        );
+        return true;
+    }
+
+    public static void applyPreloadedIfReady() {
+        if (!QuestMarkdownClientConfig.SPEC.isLoaded()) {
             return;
         }
-        smoothBodyFont = createFont(bodyFontSet);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.getTextureManager() == null || minecraft.font == null) {
+            return;
+        }
+        if (isLoadedForCurrentConfig()) {
+            return;
+        }
+        ensureLoaded();
+    }
 
-        if (boldPath != null) {
-            List<Path> boldChain = new ArrayList<>();
-            boldChain.add(boldPath);
-            if (!boldPath.equals(regularPath)) {
-                boldChain.add(regularPath);
-            }
-            boldFontSet = createFontSet(minecraft, SMOOTH_BOLD_ID, boldChain, fontSize, oversample);
-            if (boldFontSet != null) {
-                smoothBoldFont = createFont(boldFontSet);
-                hasDedicatedBoldFace = true;
-            }
-        }
-        if (smoothBoldFont == null) {
-            smoothBoldFont = smoothBodyFont;
-            hasDedicatedBoldFace = false;
-        }
+    public static synchronized void invalidate() {
+        closeFontSets();
+        releasePendingPreloaded();
+        activeSnapshot = null;
+        modernUiChecked = false;
+        modernUiTextEngineActive = false;
+    }
 
-        if (monoPath != null) {
-            List<Path> monoChain = new ArrayList<>();
-            monoChain.add(monoPath);
-            if (!monoPath.equals(regularPath)) {
-                monoChain.add(regularPath);
-            }
-            monoFontSet = createFontSet(minecraft, SMOOTH_MONO_ID, monoChain, fontSize * 0.94F, oversample);
-            if (monoFontSet != null) {
-                smoothMonoFont = createFont(monoFontSet);
-            }
-        }
-        if (smoothMonoFont == null) {
-            smoothMonoFont = smoothBodyFont;
+    private static synchronized FontSnapshot ensureLoaded() {
+        String signature = buildConfigSignature();
+        FontSnapshot existing = activeSnapshot;
+        if (existing != null && signature.equals(existing.signature())) {
+            return existing;
         }
 
+        long totalStartNs = System.nanoTime();
+        closeFontSets();
+
+        QuestMarkdownClientConfig.FontMode currentMode = mode();
+        boolean modernUi = isModernUiTextEngineActive();
+
+        if (modernUi) {
+            releasePendingPreloaded();
+            QuestMarkdown.LOGGER.info("Detected Modern UI text engine; delegating Quest Markdown text rendering to Modern UI");
+            FontSnapshot snap = new FontSnapshot(signature, currentMode, true, false, false, null, null, null);
+            activeSnapshot = snap;
+            return snap;
+        }
+
+        if (currentMode != QuestMarkdownClientConfig.FontMode.SMOOTH_SYSTEM) {
+            releasePendingPreloaded();
+            FontSnapshot snap = new FontSnapshot(signature, currentMode, false, false, false, null, null, null);
+            activeSnapshot = snap;
+            return snap;
+        }
+
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.getTextureManager() == null) {
+            return new FontSnapshot("", currentMode, false, false, false, null, null, null);
+        }
+
+        PreloadedFontBytes preloaded = takeMatchingPreloaded(signature);
+        boolean usedPreloaded = preloaded != null;
+
+        float fontSize = usedPreloaded ? preloaded.fontSize : QuestMarkdownClientConfig.SMOOTH_FONT_SIZE.get().floatValue();
+        float oversample = usedPreloaded ? preloaded.oversample : QuestMarkdownClientConfig.SMOOTH_FONT_OVERSAMPLE.get().floatValue();
+
+        Path regularPath;
+        ByteBuffer regularBuf;
+        Path boldPath;
+        ByteBuffer boldBuf;
+        Path monoPath;
+        ByteBuffer monoBuf;
+
+        if (usedPreloaded) {
+            regularPath = preloaded.regularPath;
+            regularBuf = preloaded.regularBuffer;
+            preloaded.regularBuffer = null;
+            boldPath = preloaded.boldPath;
+            boldBuf = preloaded.boldBuffer;
+            preloaded.boldBuffer = null;
+            monoPath = preloaded.monoPath;
+            monoBuf = preloaded.monoBuffer;
+            preloaded.monoBuffer = null;
+            preloaded.releaseUnused();
+        } else {
+            regularPath = resolveFontPath(QuestMarkdownClientConfig.CUSTOM_FONT_PATH.get(), REGULAR_CANDIDATES);
+            if (regularPath == null) {
+                QuestMarkdown.LOGGER.warn("No system TrueType font found; falling back to Minecraft default font for Quest Markdown");
+                FontSnapshot snap = new FontSnapshot(signature, currentMode, false, false, false, null, null, null);
+                activeSnapshot = snap;
+                return snap;
+            }
+            boldPath = resolveFontPath(QuestMarkdownClientConfig.CUSTOM_BOLD_FONT_PATH.get(), BOLD_CANDIDATES);
+            if (boldPath != null && boldPath.equals(regularPath)) {
+                boldPath = null;
+            }
+            monoPath = resolveFontPath(QuestMarkdownClientConfig.CUSTOM_MONO_FONT_PATH.get(), MONO_CANDIDATES);
+            if (monoPath != null && (monoPath.equals(regularPath) || monoPath.equals(boldPath))) {
+                monoPath = null;
+            }
+            regularBuf = readFileToNativeBuffer(regularPath);
+            boldBuf = boldPath != null ? readFileToNativeBuffer(boldPath) : null;
+            monoBuf = monoPath != null ? readFileToNativeBuffer(monoPath) : null;
+        }
+
+        long tRegularStart = System.nanoTime();
+        GlyphProvider regularProvider = regularBuf != null ? createTrueTypeProvider(regularPath, regularBuf, fontSize, oversample) : null;
+        if (regularProvider == null) {
+            if (boldBuf != null) {
+                MemoryUtil.memFree(boldBuf);
+            }
+            if (monoBuf != null) {
+                MemoryUtil.memFree(monoBuf);
+            }
+            FontSnapshot snap = new FontSnapshot(signature, currentMode, false, false, false, null, null, null);
+            activeSnapshot = snap;
+            return snap;
+        }
+        ownedProviders.add(regularProvider);
+
+        bodyFontSet = createFontSet(minecraft, SMOOTH_BODY_ID, regularProvider, null, fontSize);
+        if (bodyFontSet == null) {
+            if (boldBuf != null) {
+                MemoryUtil.memFree(boldBuf);
+            }
+            if (monoBuf != null) {
+                MemoryUtil.memFree(monoBuf);
+            }
+            closeFontSets();
+            FontSnapshot snap = new FontSnapshot(signature, currentMode, false, false, false, null, null, null);
+            activeSnapshot = snap;
+            return snap;
+        }
+        Font smoothBodyFont = createFont(bodyFontSet);
+        double regularMs = (System.nanoTime() - tRegularStart) / 1_000_000.0D;
+
+        long tBoldStart = System.nanoTime();
+        Font smoothBoldFont = smoothBodyFont;
+        boolean hasDedicatedBoldFace = false;
+        if (boldBuf != null && boldPath != null) {
+            GlyphProvider boldProvider = createTrueTypeProvider(boldPath, boldBuf, fontSize, oversample);
+            if (boldProvider != null) {
+                ownedProviders.add(boldProvider);
+                boldFontSet = createFontSet(minecraft, SMOOTH_BOLD_ID, boldProvider, regularProvider, fontSize);
+                if (boldFontSet != null) {
+                    smoothBoldFont = createFont(boldFontSet);
+                    hasDedicatedBoldFace = true;
+                }
+            }
+        }
+        double boldMs = (System.nanoTime() - tBoldStart) / 1_000_000.0D;
+
+        long tMonoStart = System.nanoTime();
+        Font smoothMonoFont = smoothBodyFont;
+        if (monoBuf != null && monoPath != null) {
+            GlyphProvider monoProvider = createTrueTypeProvider(monoPath, monoBuf, fontSize * 0.94F, oversample);
+            if (monoProvider != null) {
+                ownedProviders.add(monoProvider);
+                monoFontSet = createFontSet(minecraft, SMOOTH_MONO_ID, monoProvider, regularProvider, fontSize * 0.94F);
+                if (monoFontSet != null) {
+                    smoothMonoFont = createFont(monoFontSet);
+                }
+            }
+        }
+        double monoMs = (System.nanoTime() - tMonoStart) / 1_000_000.0D;
+
+        FontSnapshot snap = new FontSnapshot(
+                signature,
+                currentMode,
+                false,
+                true,
+                hasDedicatedBoldFace,
+                smoothBodyFont,
+                smoothBoldFont,
+                smoothMonoFont
+        );
+        activeSnapshot = snap;
+
+        double elapsedMs = (System.nanoTime() - totalStartNs) / 1_000_000.0D;
         QuestMarkdown.LOGGER.info(
-                "Loaded Quest Markdown smooth fonts: body={}, bold={}, mono={}, size={}, oversample={}",
+                "Loaded Quest Markdown smooth fonts in {} ms (preloaded={}, body={} ms, bold={} ms, mono={} ms): body={}, bold={}, mono={}, size={}, oversample={}",
+                String.format(Locale.ROOT, "%.2f", elapsedMs),
+                usedPreloaded,
+                String.format(Locale.ROOT, "%.2f", regularMs),
+                String.format(Locale.ROOT, "%.2f", boldMs),
+                String.format(Locale.ROOT, "%.2f", monoMs),
                 regularPath.getFileName(),
-                boldPath != null ? boldPath.getFileName() : "fallback",
-                monoPath != null ? monoPath.getFileName() : "fallback",
+                hasDedicatedBoldFace && boldPath != null ? boldPath.getFileName() : "fallback",
+                monoFontSet != null && monoPath != null ? monoPath.getFileName() : "fallback",
                 fontSize,
                 oversample
         );
+        return snap;
     }
 
     private static Font createFont(FontSet fontSet) {
@@ -271,15 +604,68 @@ public final class MarkdownFontManager {
         });
     }
 
+    @Nullable
+    private static PreloadedFontBytes takeMatchingPreloaded(String signature) {
+        synchronized (PRELOAD_LOCK) {
+            if (preloadedBytes == null) {
+                return null;
+            }
+            PreloadedFontBytes current = preloadedBytes;
+            preloadedBytes = null;
+            if (signature.equals(current.signature)) {
+                return current;
+            }
+            current.releaseUnused();
+            return null;
+        }
+    }
+
+    private static void releasePendingPreloaded() {
+        synchronized (PRELOAD_LOCK) {
+            if (preloadedBytes != null) {
+                preloadedBytes.releaseUnused();
+                preloadedBytes = null;
+            }
+        }
+    }
+
+    @Nullable
+    private static ByteBuffer readFileToNativeBuffer(Path path) {
+        ByteBuffer buffer = null;
+        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
+            long sizeLong = channel.size();
+            if (sizeLong <= 0L || sizeLong > Integer.MAX_VALUE - 8L) {
+                QuestMarkdown.LOGGER.warn("Invalid TrueType font file size {} for {}", sizeLong, path);
+                return null;
+            }
+            int size = (int) sizeLong;
+            buffer = MemoryUtil.memAlloc(size);
+            while (buffer.hasRemaining()) {
+                int read = channel.read(buffer);
+                if (read < 0) {
+                    break;
+                }
+            }
+            buffer.flip();
+            return buffer;
+        } catch (Throwable throwable) {
+            QuestMarkdown.LOGGER.warn("Failed to read TrueType font file {}: {}", path, throwable.getMessage());
+            if (buffer != null) {
+                MemoryUtil.memFree(buffer);
+            }
+            return null;
+        }
+    }
+
+    @Nullable
     private static FontSet createFontSet(
             Minecraft minecraft,
             Identifier id,
-            List<Path> fontPaths,
-            float size,
-            float oversample
+            GlyphProvider primary,
+            @Nullable GlyphProvider fallback,
+            float size
     ) {
-        List<GlyphProvider.Conditional> providers = new ArrayList<>();
-        // 显式提供基础空白字符宽度，避免空格与制表符缺失
+        List<GlyphProvider.Conditional> providers = new ArrayList<>(2);
         providers.add(new GlyphProvider.Conditional(
                 new SpaceProvider(Map.of(
                         (int) ' ', Math.max(2.5F, size * 0.30F),
@@ -288,34 +674,20 @@ public final class MarkdownFontManager {
                 )),
                 FontOption.Filter.ALWAYS_PASS
         ));
-
-        int loaded = 0;
-        for (Path path : fontPaths) {
-            GlyphProvider provider = loadTrueTypeProvider(path, size, oversample);
-            if (provider != null) {
-                providers.add(new GlyphProvider.Conditional(provider, FontOption.Filter.ALWAYS_PASS));
-                loaded++;
-            }
-        }
-        if (loaded == 0) {
-            providers.forEach(GlyphProvider.Conditional::close);
-            return null;
-        }
+        providers.add(new GlyphProvider.Conditional(
+                new FastLookupGlyphProvider(primary, fallback),
+                FontOption.Filter.ALWAYS_PASS
+        ));
 
         FontSet fontSet = new FontSet(new GlyphStitcher(minecraft.getTextureManager(), id));
         fontSet.reload(providers, Set.of());
         return fontSet;
     }
 
-    private static GlyphProvider loadTrueTypeProvider(Path path, float size, float oversample) {
-        ByteBuffer memory = null;
+    @Nullable
+    private static GlyphProvider createTrueTypeProvider(Path path, ByteBuffer memory, float size, float oversample) {
         FT_Face face = null;
-        try (InputStream stream = Files.newInputStream(path)) {
-            memory = TextureUtil.readResource(stream);
-            // 26.1.2 中 TextureUtil.readResource 内部已执行 flip()，仅在未 flip 时才翻转，避免 limit 归零
-            if (memory.position() > 0) {
-                memory.flip();
-            }
+        try {
             synchronized (FreeTypeUtil.LIBRARY_LOCK) {
                 try (MemoryStack stack = MemoryStack.stackPush()) {
                     PointerBuffer pointer = stack.mallocPointer(1);
@@ -332,19 +704,18 @@ public final class MarkdownFontManager {
                 return new TrueTypeGlyphProvider(memory, face, size, oversample, 0.0F, 0.0F, "");
             }
         } catch (Throwable throwable) {
-            QuestMarkdown.LOGGER.warn("Failed to load TrueType font {}: {}", path, throwable.getMessage());
+            QuestMarkdown.LOGGER.warn("Failed to initialize TrueType font {}: {}", path, throwable.getMessage());
             if (face != null) {
                 synchronized (FreeTypeUtil.LIBRARY_LOCK) {
                     FreeType.FT_Done_Face(face);
                 }
             }
-            if (memory != null) {
-                MemoryUtil.memFree(memory);
-            }
+            MemoryUtil.memFree(memory);
             return null;
         }
     }
 
+    @Nullable
     private static Path resolveFontPath(String configured, List<String> fallbacks) {
         if (configured != null && !configured.isBlank()) {
             Path custom = Path.of(configured.trim());
@@ -373,10 +744,6 @@ public final class MarkdownFontManager {
     }
 
     private static void closeFontSets() {
-        smoothBodyFont = null;
-        smoothBoldFont = null;
-        smoothMonoFont = null;
-        hasDedicatedBoldFace = false;
         if (bodyFontSet != null) {
             bodyFontSet.close();
             bodyFontSet = null;
@@ -389,5 +756,12 @@ public final class MarkdownFontManager {
             monoFontSet.close();
             monoFontSet = null;
         }
+        for (GlyphProvider provider : ownedProviders) {
+            try {
+                provider.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        ownedProviders.clear();
     }
 }

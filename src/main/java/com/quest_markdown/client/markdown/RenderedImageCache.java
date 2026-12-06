@@ -13,14 +13,18 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
-// 客户端离屏渲染图片纹理缓存池：将 Java2D BufferedImage 转为 Minecraft DynamicTexture 并带 LRU 显存释放
+// 客户端离屏渲染图片纹理缓存池（26.1.2 NeoForge）：支持后台线程预渲染 BufferedImage 与主线程极速上传 DynamicTexture（带 LRU 显存释放）
 public final class RenderedImageCache {
     private static final int MAX_ENTRIES = 128;
+    private static final int MAX_PRE_RENDERED = 128;
     private static final Map<String, RenderedTexture> CACHE = new LinkedHashMap<>(64, 0.75F, true);
+    private static final Map<String, RenderOutput> PRE_RENDERED = new ConcurrentHashMap<>();
     private static final AtomicInteger COUNTER = new AtomicInteger(0);
 
     private RenderedImageCache() {
@@ -53,21 +57,55 @@ public final class RenderedImageCache {
         }
     }
 
+    public static boolean hasCachedOrPreRendered(String namespaceTag, String sourceKey) {
+        String cacheKey = buildCacheKey(namespaceTag, sourceKey);
+        if (PRE_RENDERED.containsKey(cacheKey)) {
+            return true;
+        }
+        synchronized (RenderedImageCache.class) {
+            return CACHE.containsKey(cacheKey);
+        }
+    }
+
+    public static void putPreRendered(String namespaceTag, String sourceKey, RenderOutput output) {
+        if (output == null) {
+            return;
+        }
+        String cacheKey = buildCacheKey(namespaceTag, sourceKey);
+        synchronized (RenderedImageCache.class) {
+            if (CACHE.containsKey(cacheKey)) {
+                return;
+            }
+        }
+        if (PRE_RENDERED.size() >= MAX_PRE_RENDERED) {
+            Iterator<String> it = PRE_RENDERED.keySet().iterator();
+            if (it.hasNext()) {
+                it.next();
+                it.remove();
+            }
+        }
+        PRE_RENDERED.put(cacheKey, output);
+    }
+
     public static synchronized RenderedTexture getOrCreate(String namespaceTag, String sourceKey, Supplier<RenderOutput> renderer) {
-        String cacheKey = namespaceTag + "|" + sha256Hex(sourceKey);
+        String cacheKey = buildCacheKey(namespaceTag, sourceKey);
         RenderedTexture existing = CACHE.get(cacheKey);
         if (existing != null) {
             return existing;
         }
 
-        RenderOutput output;
-        try {
-            output = renderer.get();
-        } catch (Throwable throwable) {
-            QuestMarkdown.LOGGER.warn("Failed to render {} image: {}", namespaceTag, throwable.getMessage());
-            RenderedTexture err = RenderedTexture.error(throwable.getMessage());
-            putWithEviction(cacheKey, err);
-            return err;
+        long startNs = System.nanoTime();
+        RenderOutput output = PRE_RENDERED.remove(cacheKey);
+        boolean fromPreRendered = output != null;
+        if (!fromPreRendered) {
+            try {
+                output = renderer.get();
+            } catch (Throwable throwable) {
+                QuestMarkdown.LOGGER.warn("Failed to render {} image: {}", namespaceTag, throwable.getMessage());
+                RenderedTexture err = RenderedTexture.error(throwable.getMessage());
+                putWithEviction(cacheKey, err);
+                return err;
+            }
         }
 
         if (output == null || output.errorMessage() != null || output.image() == null) {
@@ -92,8 +130,7 @@ public final class RenderedImageCache {
 
         NativeImage nativeImage = toNativeImage(image);
         int seq = COUNTER.incrementAndGet();
-        // 超采样矢量/公式图与高清大图统一开启双线性抗锯齿，原版小像素贴图保持锐利像素边缘
-        DynamicTexture texture = createDynamicTexture(
+        DynamicTexture texture = DynamicTextureUtil.createDynamicTexture(
                 "qm_" + namespaceTag + "_" + seq,
                 nativeImage,
                 output.scale() > 1.01F || Math.max(width, height) >= 48
@@ -114,15 +151,34 @@ public final class RenderedImageCache {
                 null
         );
         putWithEviction(cacheKey, entry);
+
+        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0D;
+        if (elapsedMs >= 15.0D) {
+            QuestMarkdown.LOGGER.info(
+                    "Created {} texture {}x{} on render thread in {} ms (fromPreRendered={})",
+                    namespaceTag,
+                    width,
+                    height,
+                    String.format(Locale.ROOT, "%.2f", elapsedMs),
+                    fromPreRendered
+            );
+        } else {
+            QuestMarkdown.LOGGER.debug(
+                    "Created {} texture {}x{} on render thread in {} ms (fromPreRendered={})",
+                    namespaceTag,
+                    width,
+                    height,
+                    String.format(Locale.ROOT, "%.2f", elapsedMs),
+                    fromPreRendered
+            );
+        }
         return entry;
     }
 
-    // 委托 HPSlib 创建指定采样模式（双线性平滑或最近邻像素）的 26.1.2 DynamicTexture
     public static DynamicTexture createDynamicTexture(String label, NativeImage nativeImage, boolean smoothFilter) {
         return DynamicTextureUtil.createDynamicTexture(label, nativeImage, smoothFilter);
     }
 
-    // 委托 HPSlib 将 Java2D BufferedImage（ARGB）转换为 Minecraft NativeImage
     public static NativeImage toNativeImage(BufferedImage image) {
         return DynamicTextureUtil.toNativeImage(image);
     }
@@ -135,6 +191,11 @@ public final class RenderedImageCache {
             }
         }
         CACHE.clear();
+        PRE_RENDERED.clear();
+    }
+
+    public static void clearPreRenderedOnly() {
+        PRE_RENDERED.clear();
     }
 
     private static void putWithEviction(String key, RenderedTexture value) {
@@ -151,6 +212,10 @@ public final class RenderedImageCache {
             }
             it.remove();
         }
+    }
+
+    private static String buildCacheKey(String namespaceTag, String sourceKey) {
+        return namespaceTag + "|" + sha256Hex(sourceKey);
     }
 
     private static String sha256Hex(String input) {

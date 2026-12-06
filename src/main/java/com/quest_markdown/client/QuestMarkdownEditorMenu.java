@@ -17,12 +17,15 @@ public final class QuestMarkdownEditorMenu {
     }
 
     public static void clientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> QuestDescriptionMenuRegistry.registerGroupProvider(
-                QuestDescriptionMenuRegistry.StandardGroup.TEXT,
-                "quest_markdown:text",
-                200,
-                QuestMarkdownEditorMenu::collectTextItems
-        ));
+        event.enqueueWork(() -> {
+            QuestDescriptionMenuRegistry.registerGroupProvider(
+                    QuestDescriptionMenuRegistry.StandardGroup.TEXT,
+                    "quest_markdown:text",
+                    200,
+                    QuestMarkdownEditorMenu::collectTextItems
+            );
+            QuestMarkdownClientWarmup.scheduleStartupWarmup();
+        });
     }
 
     private static void collectTextItems(Panel parent, QuestDescriptionEditorAccess editor, List<ContextMenuItem> items) {

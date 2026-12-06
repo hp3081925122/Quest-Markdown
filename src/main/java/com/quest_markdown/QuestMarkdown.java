@@ -1,7 +1,7 @@
 package com.quest_markdown;
 
 import com.mojang.logging.LogUtils;
-import com.quest_markdown.client.QuestMarkdownEditorMenu;
+import com.quest_markdown.client.QuestMarkdownClientWarmup;
 import com.quest_markdown.config.QuestMarkdownClientConfig;
 import com.quest_markdown.config.QuestMarkdownConfig;
 import com.quest_markdown.doc.MarkdownDocumentRepository;
@@ -30,7 +30,7 @@ public final class QuestMarkdown {
         modContainer.registerConfig(ModConfig.Type.CLIENT, QuestMarkdownClientConfig.SPEC);
         modEventBus.addListener(QuestMarkdownNetwork::register);
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
-            modEventBus.addListener(QuestMarkdownEditorMenu::clientSetup);
+            QuestMarkdownClientWarmup.registerClientListeners(modEventBus);
         }
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);

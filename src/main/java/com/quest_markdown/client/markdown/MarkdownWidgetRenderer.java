@@ -70,8 +70,9 @@ public final class MarkdownWidgetRenderer {
         }
 
         float desiredContentWidth = 180.0F;
-        Font monoFont = MarkdownFontManager.monoFont();
-        Font bodyFont = MarkdownFontManager.bodyFont();
+        MarkdownFontManager.FontSnapshot fontSnap = MarkdownFontManager.snapshot();
+        Font monoFont = fontSnap.monoFont();
+        Font bodyFont = fontSnap.bodyFont();
 
         for (MarkdownBlock block : blocks) {
             if (block instanceof MarkdownBlock.Heading heading) {
@@ -306,8 +307,9 @@ public final class MarkdownWidgetRenderer {
         return true;
     }
 
-    // 根据当前字体模式与片段样式解析实际渲染字体与 Minecraft Component
+    // 根据当前字体快照与片段样式解析实际渲染字体与 Minecraft Component（热路径无锁）
     private static StyledPiece resolvePiece(
+            MarkdownFontManager.FontSnapshot fontSnap,
             String text,
             MarkdownBlock.InlineRun run,
             int defaultColor,
@@ -318,25 +320,25 @@ public final class MarkdownWidgetRenderer {
         boolean applyVanillaBold;
 
         if (run.code()) {
-            font = MarkdownFontManager.monoFont();
+            font = fontSnap.monoFont();
             applyVanillaBold = false;
         } else if (run.bold()) {
-            if (MarkdownFontManager.hasDedicatedBoldFont()) {
+            if (fontSnap.smoothActive() && fontSnap.hasDedicatedBold()) {
                 // 使用系统独立粗体字形文件，不叠原版位移假粗体
-                font = MarkdownFontManager.boldFont();
+                font = fontSnap.boldFont();
                 applyVanillaBold = false;
             } else if (isHeading
-                    && MarkdownFontManager.mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_DEFAULT
-                    && !MarkdownFontManager.isModernUiTextEngineActive()) {
+                    && fontSnap.mode() == QuestMarkdownClientConfig.FontMode.MINECRAFT_DEFAULT
+                    && !fontSnap.modernUiActive()) {
                 // 原版 8px 英文位图在放大标题中叠假粗体会发糊，改由字号与亮色体现层级
-                font = MarkdownFontManager.bodyFont();
+                font = fontSnap.bodyFont();
                 applyVanillaBold = false;
             } else {
-                font = MarkdownFontManager.bodyFont();
+                font = fontSnap.bodyFont();
                 applyVanillaBold = true;
             }
         } else {
-            font = MarkdownFontManager.bodyFont();
+            font = fontSnap.bodyFont();
             applyVanillaBold = false;
         }
 
@@ -358,8 +360,8 @@ public final class MarkdownWidgetRenderer {
                 .withStrikethrough(run.strikethrough())
                 .withUnderlined(run.underlined() || run.linkUrl() != null);
 
-        if (!MarkdownFontManager.isSmoothActive()) {
-            Identifier vanillaFont = MarkdownFontManager.activeVanillaFontId();
+        if (!fontSnap.smoothActive()) {
+            Identifier vanillaFont = fontSnap.activeVanillaFontId();
             if (!Identifier.withDefaultNamespace("default").equals(vanillaFont)) {
                 style = style.withFont(new FontDescription.Resource(vanillaFont));
             }
@@ -367,6 +369,16 @@ public final class MarkdownWidgetRenderer {
 
         MutableComponent component = Component.literal(text).withStyle(style);
         return new StyledPiece(font, component, color);
+    }
+
+    private static StyledPiece resolvePiece(
+            String text,
+            MarkdownBlock.InlineRun run,
+            int defaultColor,
+            boolean isHeading,
+            boolean hoveredLink
+    ) {
+        return resolvePiece(MarkdownFontManager.snapshot(), text, run, defaultColor, isHeading, hoveredLink);
     }
 
     private record StyledPiece(Font font, Component component, int color) {
@@ -394,14 +406,90 @@ public final class MarkdownWidgetRenderer {
         private final int baseLineHeight;
         private final int totalHeight;
 
-        private RichTextLayout(List<LaidOutLine> lines, int baseLineHeight) {
-            this.lines = lines;
+        private RichTextLayout(List<LaidOutLine> lines, int baseLineHeight, int defaultColor, boolean isHeading) {
+            this.lines = mergeAdjacentTextSegments(lines, defaultColor, isHeading);
             this.baseLineHeight = baseLineHeight;
             int sum = 0;
-            for (LaidOutLine line : lines) {
+            for (LaidOutLine line : this.lines) {
                 sum += line.height();
             }
             this.totalHeight = Math.max(baseLineHeight, sum);
+        }
+
+        // 将同一行中相邻、同属一个 InlineRun 的普通文本合并为连续绘制段，并按完整字符串重算精确渲染宽度以消除逐词取整累计缝隙
+        private static List<LaidOutLine> mergeAdjacentTextSegments(List<LaidOutLine> rawLines, int defaultColor, boolean isHeading) {
+            MarkdownFontManager.FontSnapshot fontSnap = MarkdownFontManager.snapshot();
+            List<LaidOutLine> mergedLines = new ArrayList<>(rawLines.size());
+            for (LaidOutLine line : rawLines) {
+                List<LaidOutSegment> segs = line.segments();
+                if (segs.size() <= 1) {
+                    mergedLines.add(line);
+                    continue;
+                }
+                List<LaidOutSegment> compacted = new ArrayList<>(segs.size());
+                float cursorX = 0.0F;
+                int i = 0;
+                while (i < segs.size()) {
+                    LaidOutSegment first = segs.get(i);
+                    if (first.codePill() || first.mathTexture() != null) {
+                        compacted.add(new LaidOutSegment(
+                                first.text(),
+                                first.run(),
+                                cursorX,
+                                first.width(),
+                                first.textWidth(),
+                                first.codePill(),
+                                first.mathTexture(),
+                                first.mathDrawW(),
+                                first.mathDrawH()
+                        ));
+                        cursorX += first.width();
+                        i++;
+                        continue;
+                    }
+                    StringBuilder sb = new StringBuilder(first.text());
+                    int count = 1;
+                    float expectedEnd = first.x() + first.width();
+                    int j = i + 1;
+                    while (j < segs.size()) {
+                        LaidOutSegment next = segs.get(j);
+                        if (!next.codePill()
+                                && next.mathTexture() == null
+                                && next.run() == first.run()
+                                && Math.abs(expectedEnd - next.x()) < 0.05F) {
+                            sb.append(next.text());
+                            expectedEnd = next.x() + next.width();
+                            count++;
+                            j++;
+                        } else {
+                            break;
+                        }
+                    }
+                    String mergedText = sb.toString();
+                    float segWidth;
+                    if (count == 1) {
+                        segWidth = first.width();
+                    } else {
+                        StyledPiece piece = resolvePiece(fontSnap, mergedText, first.run(), defaultColor, isHeading, false);
+                        segWidth = piece.font().width(piece.component());
+                    }
+                    compacted.add(new LaidOutSegment(
+                            mergedText,
+                            first.run(),
+                            cursorX,
+                            segWidth,
+                            segWidth,
+                            false,
+                            null,
+                            0.0F,
+                            0.0F
+                    ));
+                    cursorX += segWidth;
+                    i = j;
+                }
+                mergedLines.add(new LaidOutLine(compacted, cursorX, line.height()));
+            }
+            return mergedLines;
         }
 
         static float measureNaturalWidth(List<MarkdownBlock.InlineRun> runs, int defaultColor, boolean isHeading) {
@@ -539,7 +627,7 @@ public final class MarkdownWidgetRenderer {
             if (!currentLine.isEmpty() || lines.isEmpty()) {
                 lines.add(new LaidOutLine(currentLine, cursorX, currentLineH));
             }
-            return new RichTextLayout(lines, lineHeight);
+            return new RichTextLayout(lines, lineHeight, defaultColor, isHeading);
         }
 
         private static float wrapByChars(
@@ -655,6 +743,7 @@ public final class MarkdownWidgetRenderer {
             float unscaledBoxW = boxWidth / scale;
 
             float curLineY = 0.0F;
+            MarkdownFontManager.FontSnapshot fontSnap = MarkdownFontManager.snapshot();
             for (LaidOutLine line : lines) {
                 int lh = line.height();
                 float alignOffset = switch (alignment) {
@@ -693,7 +782,7 @@ public final class MarkdownWidgetRenderer {
                             && localMouseX >= segLocalX && localMouseX <= segLocalX + seg.width()
                             && localMouseY >= curLineY && localMouseY <= curLineY + lh;
 
-                    StyledPiece piece = resolvePiece(seg.text(), seg.run(), defaultColor, isHeading, hoveredLink);
+                    StyledPiece piece = resolvePiece(fontSnap, seg.text(), seg.run(), defaultColor, isHeading, hoveredLink);
                     float sy = drawBaseY + curLineY + textCenterOffset;
 
                     if (seg.codePill()) {

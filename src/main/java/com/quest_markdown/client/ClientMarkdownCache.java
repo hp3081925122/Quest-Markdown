@@ -1,25 +1,35 @@
 package com.quest_markdown.client;
 
+import com.quest_markdown.QuestMarkdown;
+import com.quest_markdown.client.markdown.LatexMathRenderer;
 import com.quest_markdown.client.markdown.MarkdownBlock;
 import com.quest_markdown.client.markdown.MarkdownFontManager;
 import com.quest_markdown.client.markdown.MarkdownParser;
+import com.quest_markdown.client.markdown.MermaidFlowchartRenderer;
+import com.quest_markdown.client.markdown.RenderedImageCache;
 import com.quest_markdown.network.QuestMarkdownNetwork;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-// 客户端 Markdown 文档缓存与按需刷新管理器
+// 客户端 Markdown 文档缓存、后台解析/预渲染协调器与按需刷新管理器（26.1.2 NeoForge）
 public final class ClientMarkdownCache {
     private static final long REVALIDATE_INTERVAL_MS = 1000L;
 
     private static final Map<String, CachedDocument> CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Long> LAST_REQUEST_TIME = new ConcurrentHashMap<>();
+    private static final Map<String, Long> IN_FLIGHT_PREPARES = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> ESTIMATED_WIDTH_CACHE = new ConcurrentHashMap<>();
+    private static final AtomicLong SESSION_GENERATION = new AtomicLong(1L);
     private static WeakReference<ViewQuestPanel> activePanel = new WeakReference<>(null);
     private static Consumer<List<String>> pendingDocListCallback;
 
@@ -45,8 +55,24 @@ public final class ClientMarkdownCache {
         }
     }
 
+    public static long currentSessionGeneration() {
+        return SESSION_GENERATION.get();
+    }
+
     public static CachedDocument peek(String docPath) {
         return CACHE.get(cacheKey(docPath, currentLanguage()));
+    }
+
+    @Nullable
+    public static Integer getCachedEstimatedWidth(String docPath, long lastModified, String fontSignature, int minWidth, int maxWidth) {
+        return ESTIMATED_WIDTH_CACHE.get(widthCacheKey(docPath, lastModified, fontSignature, minWidth, maxWidth));
+    }
+
+    public static void putCachedEstimatedWidth(String docPath, long lastModified, String fontSignature, int minWidth, int maxWidth, int width) {
+        if (ESTIMATED_WIDTH_CACHE.size() > 256) {
+            ESTIMATED_WIDTH_CACHE.clear();
+        }
+        ESTIMATED_WIDTH_CACHE.put(widthCacheKey(docPath, lastModified, fontSignature, minWidth, maxWidth), width);
     }
 
     public static CachedDocument getOrRequest(String docPath, ViewQuestPanel panel) {
@@ -57,7 +83,7 @@ public final class ClientMarkdownCache {
 
         long now = System.currentTimeMillis();
         Long lastReq = LAST_REQUEST_TIME.get(key);
-        boolean shouldRequest = cached == null || lastReq == null || (now - lastReq) >= REVALIDATE_INTERVAL_MS;
+        boolean shouldRequest = lastReq == null || (now - lastReq) >= REVALIDATE_INTERVAL_MS;
         if (shouldRequest && Minecraft.getInstance().getConnection() != null) {
             LAST_REQUEST_TIME.put(key, now);
             long knownLastModified = cached == null ? 0L : cached.lastModified();
@@ -79,22 +105,112 @@ public final class ClientMarkdownCache {
 
     public static void onDocumentSynced(QuestMarkdownNetwork.SyncDocPayload payload) {
         String key = cacheKey(payload.docPath(), payload.clientLanguage());
-        if (payload.unchanged() && CACHE.containsKey(key)) {
+        CachedDocument existing = CACHE.get(key);
+        if (payload.unchanged() && existing != null) {
             return;
         }
 
-        CachedDocument updated;
-        if (payload.found()) {
-            List<MarkdownBlock> blocks = MarkdownParser.parse(payload.content());
-            updated = new CachedDocument(Status.READY, payload.lastModified(), payload.content(), "", blocks);
-        } else if (!payload.errorMessage().isEmpty()) {
-            updated = new CachedDocument(Status.ERROR, 0L, "", payload.errorMessage(), List.of());
-        } else {
-            updated = new CachedDocument(Status.MISSING, 0L, "", "", List.of());
+        if (!payload.found()) {
+            IN_FLIGHT_PREPARES.remove(key);
+            CachedDocument updated = !payload.errorMessage().isEmpty()
+                    ? new CachedDocument(Status.ERROR, 0L, "", payload.errorMessage(), List.of())
+                    : new CachedDocument(Status.MISSING, 0L, "", "", List.of());
+            CACHE.put(key, updated);
+            refreshActivePanel();
+            return;
         }
 
-        CACHE.put(key, updated);
-        refreshActivePanel();
+        long lastModified = payload.lastModified();
+        if (existing != null && existing.status() == Status.READY && existing.lastModified() == lastModified
+                && existing.content().equals(payload.content())) {
+            return;
+        }
+        Long preparingMod = IN_FLIGHT_PREPARES.get(key);
+        if (preparingMod != null && preparingMod == lastModified) {
+            return;
+        }
+        IN_FLIGHT_PREPARES.put(key, lastModified);
+
+        long expectedGen = SESSION_GENERATION.get();
+        String rawContent = payload.content();
+        String docPath = payload.docPath();
+
+        QuestMarkdownClientWarmup.runAsync(() -> {
+            if (SESSION_GENERATION.get() != expectedGen) {
+                IN_FLIGHT_PREPARES.remove(key, lastModified);
+                return;
+            }
+            long startNs = System.nanoTime();
+            List<MarkdownBlock> blocks = MarkdownParser.parse(rawContent);
+            int preRenderedVisuals = preRenderVisualBlocks(blocks);
+            double bgMs = (System.nanoTime() - startNs) / 1_000_000.0D;
+            QuestMarkdown.LOGGER.info(
+                    "Prepared Markdown document '{}' on background thread in {} ms (blocks={}, preRenderedVisuals={})",
+                    docPath,
+                    String.format(Locale.ROOT, "%.2f", bgMs),
+                    blocks.size(),
+                    preRenderedVisuals
+            );
+
+            CachedDocument readyDoc = new CachedDocument(Status.READY, lastModified, rawContent, "", blocks);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(() -> {
+                    IN_FLIGHT_PREPARES.remove(key, lastModified);
+                    if (SESSION_GENERATION.get() != expectedGen) {
+                        return;
+                    }
+                    CACHE.put(key, readyDoc);
+                    refreshActivePanel();
+                });
+            } else {
+                IN_FLIGHT_PREPARES.remove(key, lastModified);
+            }
+        });
+    }
+
+    private static int preRenderVisualBlocks(List<MarkdownBlock> blocks) {
+        int count = 0;
+        for (MarkdownBlock block : blocks) {
+            if (block instanceof MarkdownBlock.MathBlock mathBlock) {
+                LatexMathRenderer.preRenderBlock(mathBlock.latex(), null);
+                count++;
+            } else if (block instanceof MarkdownBlock.MermaidBlock mermaidBlock) {
+                MermaidFlowchartRenderer.preRender(mermaidBlock.lines());
+                count++;
+            } else if (block instanceof MarkdownBlock.Paragraph paragraph) {
+                count += preRenderInlineMath(paragraph.runs());
+            } else if (block instanceof MarkdownBlock.Heading heading) {
+                count += preRenderInlineMath(heading.runs());
+            } else if (block instanceof MarkdownBlock.ListItem listItem) {
+                count += preRenderInlineMath(listItem.runs());
+            } else if (block instanceof MarkdownBlock.Blockquote blockquote) {
+                for (List<MarkdownBlock.InlineRun> line : blockquote.lines()) {
+                    count += preRenderInlineMath(line);
+                }
+            } else if (block instanceof MarkdownBlock.TableBlock table) {
+                for (List<MarkdownBlock.InlineRun> headerCell : table.headers()) {
+                    count += preRenderInlineMath(headerCell);
+                }
+                for (List<List<MarkdownBlock.InlineRun>> row : table.rows()) {
+                    for (List<MarkdownBlock.InlineRun> cell : row) {
+                        count += preRenderInlineMath(cell);
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    private static int preRenderInlineMath(List<MarkdownBlock.InlineRun> runs) {
+        int count = 0;
+        for (MarkdownBlock.InlineRun run : runs) {
+            if (run.math()) {
+                LatexMathRenderer.preRenderInline(run.text(), run.color());
+                count++;
+            }
+        }
+        return count;
     }
 
     public static void onDocumentListSynced(List<String> documents) {
@@ -106,19 +222,38 @@ public final class ClientMarkdownCache {
     }
 
     public static void onServerReload() {
+        SESSION_GENERATION.incrementAndGet();
         CACHE.clear();
         LAST_REQUEST_TIME.clear();
+        IN_FLIGHT_PREPARES.clear();
+        ESTIMATED_WIDTH_CACHE.clear();
         MarkdownFontManager.invalidate();
-        com.quest_markdown.client.markdown.RenderedImageCache.clearAll();
+        RenderedImageCache.clearAll();
         org.hp.hpslib.media.AnimatedGifCache.clearPrefix("qm:");
         ClientAssetCache.clearAll();
         refreshActivePanel();
     }
 
-    public static void clearAll() {
+    public static void clearSessionCache() {
+        SESSION_GENERATION.incrementAndGet();
         CACHE.clear();
         LAST_REQUEST_TIME.clear();
-        com.quest_markdown.client.markdown.RenderedImageCache.clearAll();
+        IN_FLIGHT_PREPARES.clear();
+        ESTIMATED_WIDTH_CACHE.clear();
+        RenderedImageCache.clearPreRenderedOnly();
+        org.hp.hpslib.media.AnimatedGifCache.clearPrefix("qm:");
+        ClientAssetCache.clearAll();
+        activePanel = new WeakReference<>(null);
+        pendingDocListCallback = null;
+    }
+
+    public static void clearAll() {
+        SESSION_GENERATION.incrementAndGet();
+        CACHE.clear();
+        LAST_REQUEST_TIME.clear();
+        IN_FLIGHT_PREPARES.clear();
+        ESTIMATED_WIDTH_CACHE.clear();
+        RenderedImageCache.clearAll();
         org.hp.hpslib.media.AnimatedGifCache.clearPrefix("qm:");
         ClientAssetCache.clearAll();
     }
@@ -141,5 +276,9 @@ public final class ClientMarkdownCache {
 
     private static String cacheKey(String docPath, String lang) {
         return lang + "|" + docPath;
+    }
+
+    private static String widthCacheKey(String docPath, long lastModified, String fontSignature, int minWidth, int maxWidth) {
+        return currentLanguage() + "|" + docPath + "|" + lastModified + "|" + fontSignature + "|" + minWidth + "|" + maxWidth;
     }
 }
