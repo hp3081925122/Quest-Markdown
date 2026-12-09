@@ -31,5 +31,17 @@
   "quest_markdown.formula.right_click_hint": "Edit mode: Right-click to edit formula directly",
   "quest_markdown.quest_link.jump": "Go to Quest: %s",
   "quest_markdown.quest_link.jump_page": "Go to Quest: %s (Page %s)",
-  "quest_markdown.quest_link.missing": "Quest not found: %s"
+  "quest_markdown.quest_link.missing": "Quest not found: %s",
+  "quest_markdown.item_link.missing": "Item not found: %s",
+  "quest_markdown.link.copy": "Click to copy: %s",
+  "quest_markdown.link.copied": "Copied to clipboard",
+  "quest_markdown.link.suggest": "Click to insert in chat: %s",
+  "quest_markdown.link.command": "Click to run command: %s",
+  "quest_markdown.link.docs": "Click to open docs: %s",
+  "quest_markdown.link.recipe_hint": "Click to view recipes",
+  "quest_markdown.callout.note": "Note",
+  "quest_markdown.callout.tip": "Tip",
+  "quest_markdown.callout.important": "Important",
+  "quest_markdown.callout.warning": "Warning",
+  "quest_markdown.callout.caution": "Caution"
 }
