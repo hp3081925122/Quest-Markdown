@@ -1915,7 +1915,8 @@ public final class MarkdownWidgetRenderer {
             }
             if (linkUrl != null || hoverText != null || itemId != null) {
                 String effectiveUrl = linkUrl != null ? linkUrl : (itemId != null ? ("item:" + itemId) : null);
-                QuestLinkHelper.appendLinkTooltip(effectiveUrl, hoverText, itemId, list);
+                String tooltipItemId = linkUrl != null ? null : itemId;
+                QuestLinkHelper.appendLinkTooltip(effectiveUrl, hoverText, tooltipItemId, list);
             }
         }
 
@@ -1923,7 +1924,8 @@ public final class MarkdownWidgetRenderer {
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOverImage() && (linkUrl != null || itemId != null)) {
                 String effectiveUrl = linkUrl != null ? linkUrl : ("item:" + itemId);
-                if (QuestLinkHelper.handleLinkClick(this, effectiveUrl, itemId)) {
+                String clickItemId = linkUrl != null ? null : itemId;
+                if (QuestLinkHelper.handleLinkClick(this, effectiveUrl, clickItemId)) {
                     return true;
                 }
             }
