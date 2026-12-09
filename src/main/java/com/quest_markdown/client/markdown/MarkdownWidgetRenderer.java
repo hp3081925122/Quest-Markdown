@@ -50,13 +50,21 @@ public final class MarkdownWidgetRenderer {
     private static final int CODE_PILL_BG = 0xCC242933;
     private static final int CODE_PILL_BORDER = 0xAA4A5464;
     private static final int CODE_PILL_TEXT = 0xFFE2E8F0;
+    private static final int KEYCAP_BG = 0xDD323946;
+    private static final int KEYCAP_BORDER = 0xCC647187;
+    private static final int KEYCAP_BOTTOM = 0xEE181D26;
+    private static final int KEYCAP_TEXT = 0xFFF1F5F9;
     private static final int LINK_COLOR = 0xFF58A6FF;
     private static final int LINK_HOVER_COLOR = 0xFF8CC5FF;
+    private static final int HOVER_LINK_COLOR = 0xFF7DD3FC;
+    private static final int HOVER_LINK_HOVER_COLOR = 0xFFBAE6FD;
     private static final int MISSING_LINK_COLOR = 0xFFF87171;
     private static final int MISSING_LINK_HOVER_COLOR = 0xFFFCA5A5;
 
     private static final float CODE_PILL_PAD_X = 3.0F;
     private static final float CODE_PILL_MARGIN_X = 1.5F;
+    private static final float INLINE_ITEM_SIZE = 10.0F;
+    private static final float INLINE_ITEM_ADVANCE = 12.0F;
     private static final int BASE_LINE_HEIGHT = 12;
 
     private MarkdownWidgetRenderer() {
@@ -90,6 +98,10 @@ public final class MarkdownWidgetRenderer {
                 float w = RichTextLayout.measureNaturalWidth(paragraph.runs(), DEFAULT_TEXT_COLOR, false);
                 desiredContentWidth = Math.max(desiredContentWidth, w);
             } else if (block instanceof MarkdownBlock.Blockquote blockquote) {
+                if (blockquote.calloutType() != MarkdownBlock.CalloutType.NONE) {
+                    String headerText = QuoteWidget.resolveCalloutTitle(blockquote);
+                    desiredContentWidth = Math.max(desiredContentWidth, bodyFont.width(headerText) + 22.0F);
+                }
                 for (List<MarkdownBlock.InlineRun> line : blockquote.lines()) {
                     float w = RichTextLayout.measureNaturalWidth(line, 0xFFB8C4D4, false) + 18.0F;
                     desiredContentWidth = Math.max(desiredContentWidth, w);
@@ -133,7 +145,8 @@ public final class MarkdownWidgetRenderer {
                 desiredContentWidth = Math.max(desiredContentWidth, totalTableW);
             } else if (block instanceof MarkdownBlock.ImageBlock imageBlock) {
                 float altW = imageBlock.alt().isEmpty() ? 0.0F : bodyFont.width(imageBlock.alt()) + 12.0F;
-                desiredContentWidth = Math.max(desiredContentWidth, Math.max(80.0F, altW));
+                float reqW = imageBlock.requestedWidth() != null ? imageBlock.requestedWidth() + 8.0F : 80.0F;
+                desiredContentWidth = Math.max(desiredContentWidth, Math.max(reqW, altW));
             } else if (block instanceof MarkdownBlock.FtbNativeBlock ftbBlock) {
                 Minecraft mc = Minecraft.getInstance();
                 Font vanillaFont = mc != null ? mc.font : bodyFont;
@@ -187,7 +200,7 @@ public final class MarkdownWidgetRenderer {
                 panel.add(new RichTextWidget(panel, paragraph.runs(), width, 1.0F, DEFAULT_TEXT_COLOR, false, null, null));
                 panel.add(new VerticalSpaceWidget(panel, 6));
             } else if (block instanceof MarkdownBlock.Blockquote blockquote) {
-                panel.add(new QuoteWidget(panel, blockquote.lines(), width));
+                panel.add(new QuoteWidget(panel, blockquote, width));
                 panel.add(new VerticalSpaceWidget(panel, 6));
             } else if (block instanceof MarkdownBlock.ListItem item) {
                 panel.add(new ListItemWidget(panel, item, width));
@@ -344,9 +357,13 @@ public final class MarkdownWidgetRenderer {
         }
 
         int color;
-        if (run.linkUrl() != null) {
+        if (run.keycap()) {
+            color = run.color() != null ? run.color() : KEYCAP_TEXT;
+        } else if (run.linkUrl() != null) {
             if (run.color() != null) {
                 color = run.color() == MISSING_LINK_COLOR && hoveredLink ? MISSING_LINK_HOVER_COLOR : run.color();
+            } else if (QuestLinkHelper.isHoverOnlyLink(run.linkUrl())) {
+                color = hoveredLink ? HOVER_LINK_HOVER_COLOR : HOVER_LINK_COLOR;
             } else {
                 color = hoveredLink ? LINK_HOVER_COLOR : LINK_COLOR;
             }
@@ -363,7 +380,7 @@ public final class MarkdownWidgetRenderer {
                 .withBold(applyVanillaBold)
                 .withItalic(run.italic())
                 .withStrikethrough(run.strikethrough())
-                .withUnderlined(run.underlined() || run.linkUrl() != null);
+                .withUnderlined(!run.keycap() && (run.underlined() || run.linkUrl() != null));
 
         if (!fontSnap.smoothActive()) {
             ResourceLocation vanillaFont = fontSnap.activeVanillaFontId();
@@ -389,6 +406,13 @@ public final class MarkdownWidgetRenderer {
     private record StyledPiece(Font font, Component component, int color) {
     }
 
+    private record LinkHit(
+            @Nullable String url,
+            @Nullable String hoverText,
+            @Nullable String itemId
+    ) {
+    }
+
     private record LaidOutSegment(
             String text,
             MarkdownBlock.InlineRun run,
@@ -396,6 +420,8 @@ public final class MarkdownWidgetRenderer {
             float width,
             float textWidth,
             boolean codePill,
+            boolean keycapPill,
+            @Nullable Icon inlineIcon,
             @Nullable RenderedImageCache.RenderedTexture mathTexture,
             float mathDrawW,
             float mathDrawH
@@ -436,7 +462,7 @@ public final class MarkdownWidgetRenderer {
                 int i = 0;
                 while (i < segs.size()) {
                     LaidOutSegment first = segs.get(i);
-                    if (first.codePill() || first.mathTexture() != null) {
+                    if (first.codePill() || first.keycapPill() || first.inlineIcon() != null || first.mathTexture() != null) {
                         compacted.add(new LaidOutSegment(
                                 first.text(),
                                 first.run(),
@@ -444,6 +470,8 @@ public final class MarkdownWidgetRenderer {
                                 first.width(),
                                 first.textWidth(),
                                 first.codePill(),
+                                first.keycapPill(),
+                                first.inlineIcon(),
                                 first.mathTexture(),
                                 first.mathDrawW(),
                                 first.mathDrawH()
@@ -459,6 +487,8 @@ public final class MarkdownWidgetRenderer {
                     while (j < segs.size()) {
                         LaidOutSegment next = segs.get(j);
                         if (!next.codePill()
+                                && !next.keycapPill()
+                                && next.inlineIcon() == null
                                 && next.mathTexture() == null
                                 && next.run() == first.run()
                                 && Math.abs(expectedEnd - next.x()) < 0.05F) {
@@ -485,6 +515,8 @@ public final class MarkdownWidgetRenderer {
                             segWidth,
                             segWidth,
                             false,
+                            false,
+                            null,
                             null,
                             0.0F,
                             0.0F
@@ -497,14 +529,17 @@ public final class MarkdownWidgetRenderer {
             return mergedLines;
         }
 
-        // 在布局与自然宽测量前一次性解析自动任务标题（[[任务ID]] / [](#任务ID)）与失效任务着色，避免每帧重复查询
+        // 在布局与自然宽测量前一次性解析自动任务/物品标题、动态按键绑定与失效目标着色，避免每帧重复查询
         private static List<MarkdownBlock.InlineRun> resolveDisplayRuns(List<MarkdownBlock.InlineRun> runs) {
             if (runs == null || runs.isEmpty()) {
                 return runs;
             }
             boolean needsTransform = false;
             for (MarkdownBlock.InlineRun run : runs) {
-                if (run.linkUrl() != null && (run.text().isEmpty() || (run.color() == null && QuestLinkHelper.isMissingTarget(run.linkUrl())))) {
+                if (run.keybindKey() != null
+                        || run.autoLabel()
+                        || run.itemId() != null
+                        || (run.linkUrl() != null && (run.text().isEmpty() || (run.color() == null && QuestLinkHelper.isMissingTarget(run.linkUrl(), null))))) {
                     needsTransform = true;
                     break;
                 }
@@ -512,13 +547,99 @@ public final class MarkdownWidgetRenderer {
             if (!needsTransform) {
                 return runs;
             }
-            List<MarkdownBlock.InlineRun> resolved = new ArrayList<>(runs.size());
+            List<MarkdownBlock.InlineRun> resolved = new ArrayList<>(runs.size() + 2);
             for (MarkdownBlock.InlineRun run : runs) {
+                // 1. 动态按键绑定 {keybind:key.jump}
+                if (run.keybindKey() != null) {
+                    String keyText = QuestLinkHelper.resolveKeybindText(run.keybindKey());
+                    resolved.add(new MarkdownBlock.InlineRun(
+                            keyText,
+                            run.bold(),
+                            run.italic(),
+                            run.strikethrough(),
+                            false,
+                            false,
+                            false,
+                            run.color(),
+                            run.linkUrl(),
+                            run.hoverText(),
+                            null,
+                            false,
+                            true,
+                            null
+                    ));
+                    continue;
+                }
+
+                // 2. 行内物品（自动标题 [[item:ID]] 或纯图标 ![alt](item:ID)）
+                if (run.itemId() != null) {
+                    boolean missingItem = QuestLinkHelper.isMissingTarget(run.linkUrl(), run.itemId());
+                    if (missingItem) {
+                        resolved.add(new MarkdownBlock.InlineRun(
+                                "#" + run.itemId(),
+                                run.bold(),
+                                run.italic(),
+                                run.strikethrough(),
+                                true,
+                                false,
+                                false,
+                                Integer.valueOf(MISSING_LINK_COLOR),
+                                run.linkUrl(),
+                                run.hoverText(),
+                                null,
+                                false,
+                                false,
+                                null
+                        ));
+                        continue;
+                    }
+                    if (run.autoLabel()) {
+                        // 拆分为「迷你物品图标」+「自动本地化物品名」两段，自动换行更自然
+                        resolved.add(new MarkdownBlock.InlineRun(
+                                "",
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                null,
+                                run.linkUrl(),
+                                run.hoverText(),
+                                run.itemId(),
+                                false,
+                                false,
+                                null
+                        ));
+                        String itemName = QuestLinkHelper.resolveAutoTitle(run.linkUrl(), run.itemId());
+                        resolved.add(new MarkdownBlock.InlineRun(
+                                itemName,
+                                run.bold(),
+                                run.italic(),
+                                run.strikethrough(),
+                                run.underlined(),
+                                false,
+                                false,
+                                run.color(),
+                                run.linkUrl(),
+                                run.hoverText(),
+                                null,
+                                false,
+                                false,
+                                null
+                        ));
+                        continue;
+                    }
+                    resolved.add(run);
+                    continue;
+                }
+
+                // 3. 任务引用自动标题与失效目标红字着色
                 if (run.linkUrl() != null) {
-                    boolean autoTitle = run.text().isEmpty();
-                    boolean missing = run.color() == null && QuestLinkHelper.isMissingTarget(run.linkUrl());
+                    boolean autoTitle = run.autoLabel() || run.text().isEmpty();
+                    boolean missing = run.color() == null && QuestLinkHelper.isMissingTarget(run.linkUrl(), null);
                     if (autoTitle || missing) {
-                        String text = autoTitle ? QuestLinkHelper.resolveAutoTitle(run.linkUrl()) : run.text();
+                        String text = autoTitle ? QuestLinkHelper.resolveAutoTitle(run.linkUrl(), null) : run.text();
                         Integer color = missing ? Integer.valueOf(MISSING_LINK_COLOR) : run.color();
                         resolved.add(new MarkdownBlock.InlineRun(
                                 text,
@@ -529,7 +650,12 @@ public final class MarkdownWidgetRenderer {
                                 run.code(),
                                 run.math(),
                                 color,
-                                run.linkUrl()
+                                run.linkUrl(),
+                                run.hoverText(),
+                                null,
+                                false,
+                                run.keycap(),
+                                null
                         ));
                         continue;
                     }
@@ -549,6 +675,10 @@ public final class MarkdownWidgetRenderer {
                     current = 0.0F;
                     continue;
                 }
+                if (run.itemId() != null) {
+                    current += INLINE_ITEM_ADVANCE;
+                    continue;
+                }
                 if (run.math()) {
                     RenderedImageCache.RenderedTexture tex = LatexMathRenderer.getInlineFormula(run.text(), run.color());
                     if (tex.isReady()) {
@@ -558,7 +688,7 @@ public final class MarkdownWidgetRenderer {
                 }
                 StyledPiece piece = resolvePiece(run.text(), run, defaultColor, isHeading, false);
                 float textW = piece.font().width(piece.component());
-                if (run.code()) {
+                if (run.code() || run.keycap()) {
                     current += textW + (CODE_PILL_PAD_X + CODE_PILL_MARGIN_X) * 2.0F;
                 } else {
                     current += textW;
@@ -590,6 +720,23 @@ public final class MarkdownWidgetRenderer {
                     continue;
                 }
 
+                // 行内迷你物品图标（10x10 居中对齐当前行高）
+                if (run.itemId() != null) {
+                    Icon icon = QuestLinkHelper.resolveItemIcon(run.itemId());
+                    if (icon != null) {
+                        if (cursorX > 0.0F && cursorX + INLINE_ITEM_ADVANCE > limit) {
+                            lines.add(new LaidOutLine(currentLine, cursorX, currentLineH));
+                            currentLine = new ArrayList<>();
+                            cursorX = 0.0F;
+                            currentLineH = lineHeight;
+                        }
+                        currentLine.add(new LaidOutSegment("", run, cursorX, INLINE_ITEM_ADVANCE, INLINE_ITEM_SIZE, false, false, icon, null, 0.0F, 0.0F));
+                        cursorX += INLINE_ITEM_ADVANCE;
+                        currentLineH = Math.max(currentLineH, 12);
+                        continue;
+                    }
+                }
+
                 // 行内 LaTeX 数学公式贴图（继承颜色，若渲染失败自动回退为行内代码显示）
                 if (run.math()) {
                     RenderedImageCache.RenderedTexture tex = LatexMathRenderer.getInlineFormula(run.text(), run.color());
@@ -608,14 +755,16 @@ public final class MarkdownWidgetRenderer {
                             cursorX = 0.0F;
                             currentLineH = lineHeight;
                         }
-                        currentLine.add(new LaidOutSegment(run.text(), run, cursorX, segW, drawW, false, tex, drawW, drawH));
+                        currentLine.add(new LaidOutSegment(run.text(), run, cursorX, segW, drawW, false, false, null, tex, drawW, drawH));
                         cursorX += segW;
                         currentLineH = Math.max(currentLineH, (int) Math.ceil(drawH) + 2);
                         continue;
                     }
                 }
 
-                if (run.code() || run.math()) {
+                if (run.code() || run.keycap() || run.math()) {
+                    boolean isKeycap = run.keycap();
+                    boolean isCode = !isKeycap;
                     StyledPiece full = resolvePiece(run.text(), run, defaultColor, isHeading, false);
                     float textW = full.font().width(full.component());
                     float pillW = textW + (CODE_PILL_PAD_X + CODE_PILL_MARGIN_X) * 2.0F;
@@ -626,7 +775,7 @@ public final class MarkdownWidgetRenderer {
                             cursorX = 0.0F;
                             currentLineH = lineHeight;
                         }
-                        currentLine.add(new LaidOutSegment(run.text(), run, cursorX, pillW, textW, true, null, 0.0F, 0.0F));
+                        currentLine.add(new LaidOutSegment(run.text(), run, cursorX, pillW, textW, isCode, isKeycap, null, null, 0.0F, 0.0F));
                         cursorX += pillW;
                     } else {
                         for (String token : tokenizeForWrap(run.text())) {
@@ -640,10 +789,10 @@ public final class MarkdownWidgetRenderer {
                                 currentLineH = lineHeight;
                             }
                             if (partPillW <= limit) {
-                                currentLine.add(new LaidOutSegment(token, run, cursorX, partPillW, partTextW, true, null, 0.0F, 0.0F));
+                                currentLine.add(new LaidOutSegment(token, run, cursorX, partPillW, partTextW, isCode, isKeycap, null, null, 0.0F, 0.0F));
                                 cursorX += partPillW;
                             } else {
-                                cursorX = wrapByChars(token, run, true, limit, defaultColor, isHeading, lineHeight, lines, currentLine, cursorX);
+                                cursorX = wrapByChars(token, run, isCode, isKeycap, limit, defaultColor, isHeading, lineHeight, lines, currentLine, cursorX);
                                 currentLineH = lineHeight;
                             }
                         }
@@ -664,10 +813,10 @@ public final class MarkdownWidgetRenderer {
                         currentLineH = lineHeight;
                     }
                     if (tokenW <= limit || token.length() <= 1) {
-                        currentLine.add(new LaidOutSegment(token, run, cursorX, tokenW, tokenW, false, null, 0.0F, 0.0F));
+                        currentLine.add(new LaidOutSegment(token, run, cursorX, tokenW, tokenW, false, false, null, null, 0.0F, 0.0F));
                         cursorX += tokenW;
                     } else {
-                        cursorX = wrapByChars(token, run, false, limit, defaultColor, isHeading, lineHeight, lines, currentLine, cursorX);
+                        cursorX = wrapByChars(token, run, false, false, limit, defaultColor, isHeading, lineHeight, lines, currentLine, cursorX);
                         currentLineH = lineHeight;
                     }
                 }
@@ -683,6 +832,7 @@ public final class MarkdownWidgetRenderer {
                 String text,
                 MarkdownBlock.InlineRun run,
                 boolean codePill,
+                boolean keycapPill,
                 float limit,
                 int defaultColor,
                 boolean isHeading,
@@ -691,7 +841,7 @@ public final class MarkdownWidgetRenderer {
                 List<LaidOutSegment> currentLine,
                 float cursorX
         ) {
-            float extra = codePill ? (CODE_PILL_PAD_X + CODE_PILL_MARGIN_X) * 2.0F : 0.0F;
+            float extra = (codePill || keycapPill) ? (CODE_PILL_PAD_X + CODE_PILL_MARGIN_X) * 2.0F : 0.0F;
             StringBuilder chunk = new StringBuilder();
             float chunkTextW = 0.0F;
 
@@ -706,7 +856,7 @@ public final class MarkdownWidgetRenderer {
                 if (cursorX + chunkTextW + charW + extra > limit && (!chunk.isEmpty() || cursorX > 0.0F)) {
                     if (!chunk.isEmpty()) {
                         float segW = chunkTextW + extra;
-                        currentLine.add(new LaidOutSegment(chunk.toString(), run, cursorX, segW, chunkTextW, codePill, null, 0.0F, 0.0F));
+                        currentLine.add(new LaidOutSegment(chunk.toString(), run, cursorX, segW, chunkTextW, codePill, keycapPill, null, null, 0.0F, 0.0F));
                         cursorX += segW;
                         chunk.setLength(0);
                         chunkTextW = 0.0F;
@@ -721,7 +871,7 @@ public final class MarkdownWidgetRenderer {
 
             if (!chunk.isEmpty()) {
                 float segW = chunkTextW + extra;
-                currentLine.add(new LaidOutSegment(chunk.toString(), run, cursorX, segW, chunkTextW, codePill, null, 0.0F, 0.0F));
+                currentLine.add(new LaidOutSegment(chunk.toString(), run, cursorX, segW, chunkTextW, codePill, keycapPill, null, null, 0.0F, 0.0F));
                 cursorX += segW;
             }
             return cursorX;
@@ -806,6 +956,14 @@ public final class MarkdownWidgetRenderer {
                     float segLocalX = alignOffset + seg.x();
                     float sx = drawBaseX + segLocalX;
 
+                    if (seg.inlineIcon() != null) {
+                        int iconSize = Math.round(INLINE_ITEM_SIZE);
+                        int iconX = Math.round(sx + 1.0F);
+                        int iconY = Math.round(drawBaseY + curLineY + (lh - iconSize) / 2.0F);
+                        seg.inlineIcon().draw(graphics, iconX, iconY, iconSize, iconSize);
+                        continue;
+                    }
+
                     if (seg.mathTexture() != null && seg.mathTexture().isReady()) {
                         RenderedImageCache.RenderedTexture tex = seg.mathTexture();
                         int drawW = Math.max(1, Math.round(seg.mathDrawW()));
@@ -838,7 +996,25 @@ public final class MarkdownWidgetRenderer {
                     StyledPiece piece = resolvePiece(fontSnap, seg.text(), seg.run(), defaultColor, isHeading, hoveredLink);
                     float sy = drawBaseY + curLineY + textCenterOffset;
 
-                    if (seg.codePill()) {
+                    if (seg.keycapPill()) {
+                        int px1 = Math.round(sx + CODE_PILL_MARGIN_X);
+                        int py1 = Math.round(sy - 1.0F);
+                        int px2 = Math.round(sx + seg.width() - CODE_PILL_MARGIN_X);
+                        int py2 = Math.round(sy + 11.0F);
+                        graphics.fill(px1, py1, px2, py2, KEYCAP_BG);
+                        graphics.fill(px1, py1, px2, py1 + 1, KEYCAP_BORDER);
+                        graphics.fill(px1, py1, px1 + 1, py2, KEYCAP_BORDER);
+                        graphics.fill(px2 - 1, py1, px2, py2, KEYCAP_BORDER);
+                        graphics.fill(px1, py2 - 2, px2, py2, KEYCAP_BOTTOM);
+                        graphics.drawString(
+                                piece.font(),
+                                piece.component(),
+                                Math.round(sx + CODE_PILL_MARGIN_X + CODE_PILL_PAD_X),
+                                Math.round(sy + 1.0F),
+                                piece.color(),
+                                false
+                        );
+                    } else if (seg.codePill()) {
                         int px1 = Math.round(sx + CODE_PILL_MARGIN_X);
                         int py1 = Math.round(sy - 1.0F);
                         int px2 = Math.round(sx + seg.width() - CODE_PILL_MARGIN_X);
@@ -876,7 +1052,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Nullable
-        String findLinkAt(float originX, float originY, float boxWidth, float scale, MarkdownBlock.Alignment alignment, int mouseX, int mouseY) {
+        LinkHit findLinkAt(float originX, float originY, float boxWidth, float scale, MarkdownBlock.Alignment alignment, int mouseX, int mouseY) {
             float localMouseX = (mouseX - originX) / scale;
             float localMouseY = (mouseY - originY) / scale;
             if (localMouseY < 0.0F || localMouseY >= totalHeight) {
@@ -901,12 +1077,13 @@ public final class MarkdownWidgetRenderer {
                 case LEFT -> 0.0F;
             };
             for (LaidOutSegment seg : targetLine.segments()) {
-                if (seg.run().linkUrl() == null) {
+                MarkdownBlock.InlineRun r = seg.run();
+                if (r.linkUrl() == null && r.hoverText() == null && r.itemId() == null) {
                     continue;
                 }
                 float segLocalX = alignOffset + seg.x();
                 if (localMouseX >= segLocalX && localMouseX <= segLocalX + seg.width()) {
-                    return seg.run().linkUrl();
+                    return new LinkHit(r.linkUrl(), r.hoverText(), r.itemId());
                 }
             }
             return null;
@@ -953,9 +1130,9 @@ public final class MarkdownWidgetRenderer {
 
         @Override
         public void addMouseOverText(TooltipList list) {
-            String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-            if (url != null) {
-                QuestLinkHelper.appendLinkTooltip(url, list);
+            LinkHit hit = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+            if (hit != null) {
+                QuestLinkHelper.appendLinkTooltip(hit.url(), hit.hoverText(), hit.itemId(), list);
             }
             if (editContext != null && editContext.canEdit()) {
                 list.add(Component.translatable("quest_markdown.formula.right_click_hint").withStyle(ChatFormatting.GRAY));
@@ -965,8 +1142,8 @@ public final class MarkdownWidgetRenderer {
         @Override
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
-                String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                LinkHit hit = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+                if (hit != null && QuestLinkHelper.handleLinkClick(this, hit.url(), hit.itemId())) {
                     return true;
                 }
             }
@@ -1027,17 +1204,17 @@ public final class MarkdownWidgetRenderer {
 
         @Override
         public void addMouseOverText(TooltipList list) {
-            String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-            if (url != null) {
-                QuestLinkHelper.appendLinkTooltip(url, list);
+            LinkHit hit = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+            if (hit != null) {
+                QuestLinkHelper.appendLinkTooltip(hit.url(), hit.hoverText(), hit.itemId(), list);
             }
         }
 
         @Override
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
-                String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                LinkHit hit = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+                if (hit != null && QuestLinkHelper.handleLinkClick(this, hit.url(), hit.itemId())) {
                     return true;
                 }
             }
@@ -1051,26 +1228,34 @@ public final class MarkdownWidgetRenderer {
 
         private final int indentPx;
         private final String marker;
+        private final MarkdownBlock.CheckState checkState;
         private final RichTextLayout layout;
 
         private ListItemWidget(Panel panel, MarkdownBlock.ListItem item, int width) {
             super(panel);
             this.indentPx = 4 + item.indentLevel() * INDENT_STEP;
             this.marker = item.marker();
-            int contentWidth = Math.max(30, width - indentPx - MARKER_GAP);
+            this.checkState = item.checkState();
+            int markerReserve = checkState != MarkdownBlock.CheckState.NONE ? 14 : MARKER_GAP;
+            int contentWidth = Math.max(30, width - indentPx - markerReserve);
             this.layout = RichTextLayout.layout(item.runs(), contentWidth, DEFAULT_TEXT_COLOR, false, BASE_LINE_HEIGHT);
             setSize(width, layout.totalHeight);
         }
 
         @Override
         public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
-            Font font = MarkdownFontManager.bodyFont();
-            graphics.drawString(font, marker, x + indentPx, y + 1, 0xFF8B9BB4, false);
+            int markerReserve = checkState != MarkdownBlock.CheckState.NONE ? 14 : MARKER_GAP;
+            if (checkState != MarkdownBlock.CheckState.NONE) {
+                drawCheckbox(graphics, x + indentPx, y + 1, checkState == MarkdownBlock.CheckState.CHECKED);
+            } else {
+                Font font = MarkdownFontManager.bodyFont();
+                graphics.drawString(font, marker, x + indentPx, y + 1, 0xFF8B9BB4, false);
+            }
             layout.draw(
                     graphics,
-                    x + indentPx + MARKER_GAP,
+                    x + indentPx + markerReserve,
                     y,
-                    w - indentPx - MARKER_GAP,
+                    w - indentPx - markerReserve,
                     1.0F,
                     MarkdownBlock.Alignment.LEFT,
                     DEFAULT_TEXT_COLOR,
@@ -1080,19 +1265,40 @@ public final class MarkdownWidgetRenderer {
             );
         }
 
+        private static void drawCheckbox(GuiGraphics graphics, int bx, int by, boolean checked) {
+            int size = 9;
+            int fill = checked ? 0xFF238636 : 0xCC1E242E;
+            int border = checked ? 0xFF3FB950 : 0xFF6E7B8B;
+            graphics.fill(bx, by, bx + size, by + size, fill);
+            graphics.fill(bx, by, bx + size, by + 1, border);
+            graphics.fill(bx, by + size - 1, bx + size, by + size, border);
+            graphics.fill(bx, by, bx + 1, by + size, border);
+            graphics.fill(bx + size - 1, by, bx + size, by + size, border);
+            if (checked) {
+                int ck = 0xFFFFFFFF;
+                graphics.fill(bx + 2, by + 4, bx + 3, by + 6, ck);
+                graphics.fill(bx + 3, by + 5, bx + 4, by + 7, ck);
+                graphics.fill(bx + 4, by + 4, bx + 5, by + 6, ck);
+                graphics.fill(bx + 5, by + 3, bx + 6, by + 5, ck);
+                graphics.fill(bx + 6, by + 2, bx + 7, by + 4, ck);
+            }
+        }
+
         @Override
         public void addMouseOverText(TooltipList list) {
-            String url = layout.findLinkAt(getX() + indentPx + MARKER_GAP, getY(), width - indentPx - MARKER_GAP, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-            if (url != null) {
-                QuestLinkHelper.appendLinkTooltip(url, list);
+            int markerReserve = checkState != MarkdownBlock.CheckState.NONE ? 14 : MARKER_GAP;
+            LinkHit hit = layout.findLinkAt(getX() + indentPx + markerReserve, getY(), width - indentPx - markerReserve, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+            if (hit != null) {
+                QuestLinkHelper.appendLinkTooltip(hit.url(), hit.hoverText(), hit.itemId(), list);
             }
         }
 
         @Override
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
-                String url = layout.findLinkAt(getX() + indentPx + MARKER_GAP, getY(), width - indentPx - MARKER_GAP, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                int markerReserve = checkState != MarkdownBlock.CheckState.NONE ? 14 : MARKER_GAP;
+                LinkHit hit = layout.findLinkAt(getX() + indentPx + markerReserve, getY(), width - indentPx - markerReserve, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+                if (hit != null && QuestLinkHelper.handleLinkClick(this, hit.url(), hit.itemId())) {
                     return true;
                 }
             }
@@ -1116,45 +1322,118 @@ public final class MarkdownWidgetRenderer {
         }
     }
 
+    // 引用块与 GitHub / Obsidian 风格 Callout 提示卡片（> [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION]）
     private static final class QuoteWidget extends Widget {
         private static final int PAD_LEFT = 10;
         private static final int PAD_RIGHT = 6;
         private static final int PAD_Y = 6;
         private static final int QUOTE_TEXT_COLOR = 0xFFB8C4D4;
+        private static final int CALLOUT_TEXT_COLOR = 0xFFD6E0EC;
+        private static final int CALLOUT_HEADER_GAP = 3;
 
+        private final int bgColor;
+        private final int barColor;
+        private final int textColor;
+        @Nullable
+        private final RichTextLayout headerLayout;
         private final List<RichTextLayout> lineLayouts = new ArrayList<>();
 
-        private QuoteWidget(Panel panel, List<List<MarkdownBlock.InlineRun>> lines, int width) {
+        private QuoteWidget(Panel panel, MarkdownBlock.Blockquote blockquote, int width) {
             super(panel);
+            MarkdownBlock.CalloutType type = blockquote.calloutType();
+            this.bgColor = switch (type) {
+                case NOTE -> 0x441D3557;
+                case TIP -> 0x44143826;
+                case IMPORTANT -> 0x442D1B4E;
+                case WARNING -> 0x443F2E12;
+                case CAUTION -> 0x44451A1A;
+                case NONE -> 0x441E2836;
+            };
+            this.barColor = switch (type) {
+                case NOTE -> 0xEE3B82F6;
+                case TIP -> 0xEE22C55E;
+                case IMPORTANT -> 0xEEA855F7;
+                case WARNING -> 0xEEF59E0B;
+                case CAUTION -> 0xEEEF4444;
+                case NONE -> 0xDD4C9AFF;
+            };
+            int titleColor = switch (type) {
+                case NOTE -> 0xFF60A5FA;
+                case TIP -> 0xFF4ADE80;
+                case IMPORTANT -> 0xFFC084FC;
+                case WARNING -> 0xFFFBBF24;
+                case CAUTION -> 0xFFF87171;
+                case NONE -> QUOTE_TEXT_COLOR;
+            };
+            this.textColor = type == MarkdownBlock.CalloutType.NONE ? QUOTE_TEXT_COLOR : CALLOUT_TEXT_COLOR;
+
             int contentWidth = Math.max(30, width - PAD_LEFT - PAD_RIGHT);
             int totalH = PAD_Y * 2;
-            for (List<MarkdownBlock.InlineRun> lineRuns : lines) {
-                RichTextLayout layout = RichTextLayout.layout(lineRuns, contentWidth, QUOTE_TEXT_COLOR, false, BASE_LINE_HEIGHT);
+
+            if (type != MarkdownBlock.CalloutType.NONE) {
+                String titleText = resolveCalloutTitle(blockquote);
+                MarkdownBlock.InlineRun titleRun = new MarkdownBlock.InlineRun(
+                        titleText, true, false, false, false, false, false, Integer.valueOf(titleColor), null
+                );
+                this.headerLayout = RichTextLayout.layout(List.of(titleRun), contentWidth, titleColor, false, BASE_LINE_HEIGHT);
+                totalH += headerLayout.totalHeight;
+                if (!blockquote.lines().isEmpty()) {
+                    totalH += CALLOUT_HEADER_GAP;
+                }
+            } else {
+                this.headerLayout = null;
+            }
+
+            for (List<MarkdownBlock.InlineRun> lineRuns : blockquote.lines()) {
+                RichTextLayout layout = RichTextLayout.layout(lineRuns, contentWidth, textColor, false, BASE_LINE_HEIGHT);
                 lineLayouts.add(layout);
                 totalH += layout.totalHeight;
             }
             setSize(width, Math.max(22, totalH));
         }
 
+        private static String resolveCalloutTitle(MarkdownBlock.Blockquote blockquote) {
+            if (blockquote.calloutTitle() != null && !blockquote.calloutTitle().isBlank()) {
+                return blockquote.calloutTitle();
+            }
+            String key = switch (blockquote.calloutType()) {
+                case NOTE -> "quest_markdown.callout.note";
+                case TIP -> "quest_markdown.callout.tip";
+                case IMPORTANT -> "quest_markdown.callout.important";
+                case WARNING -> "quest_markdown.callout.warning";
+                case CAUTION -> "quest_markdown.callout.caution";
+                case NONE -> "";
+            };
+            return key.isEmpty() ? "" : Component.translatable(key).getString();
+        }
+
         @Override
         public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
-            graphics.fill(x, y, x + w, y + h, 0x441E2836);
-            graphics.fill(x, y, x + 3, y + h, 0xDD4C9AFF);
+            graphics.fill(x, y, x + w, y + h, bgColor);
+            graphics.fill(x, y, x + 3, y + h, barColor);
             int curY = y + PAD_Y;
+            int contentW = w - PAD_LEFT - PAD_RIGHT;
+            if (headerLayout != null) {
+                headerLayout.draw(graphics, x + PAD_LEFT, curY, contentW, 1.0F, MarkdownBlock.Alignment.LEFT, textColor, false, getMouseX(), getMouseY());
+                curY += headerLayout.totalHeight + (lineLayouts.isEmpty() ? 0 : CALLOUT_HEADER_GAP);
+            }
             for (RichTextLayout layout : lineLayouts) {
-                layout.draw(graphics, x + PAD_LEFT, curY, w - PAD_LEFT - PAD_RIGHT, 1.0F, MarkdownBlock.Alignment.LEFT, QUOTE_TEXT_COLOR, false, getMouseX(), getMouseY());
+                layout.draw(graphics, x + PAD_LEFT, curY, contentW, 1.0F, MarkdownBlock.Alignment.LEFT, textColor, false, getMouseX(), getMouseY());
                 curY += layout.totalHeight;
             }
         }
 
         @Nullable
-        private String findLinkAtMouse() {
+        private LinkHit findLinkAtMouse() {
             int curY = getY() + PAD_Y;
+            if (headerLayout != null) {
+                curY += headerLayout.totalHeight + (lineLayouts.isEmpty() ? 0 : CALLOUT_HEADER_GAP);
+            }
             int contentW = width - PAD_LEFT - PAD_RIGHT;
             for (RichTextLayout layout : lineLayouts) {
-                String url = layout.findLinkAt(getX() + PAD_LEFT, curY, contentW, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-                if (url != null) {
-                    return url;
+                LinkHit hit = layout.findLinkAt(getX() + PAD_LEFT, curY, contentW, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+                if (hit != null) {
+                    return hit;
                 }
                 curY += layout.totalHeight;
             }
@@ -1163,17 +1442,17 @@ public final class MarkdownWidgetRenderer {
 
         @Override
         public void addMouseOverText(TooltipList list) {
-            String url = findLinkAtMouse();
-            if (url != null) {
-                QuestLinkHelper.appendLinkTooltip(url, list);
+            LinkHit hit = findLinkAtMouse();
+            if (hit != null) {
+                QuestLinkHelper.appendLinkTooltip(hit.url(), hit.hoverText(), hit.itemId(), list);
             }
         }
 
         @Override
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
-                String url = findLinkAtMouse();
-                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                LinkHit hit = findLinkAtMouse();
+                if (hit != null && QuestLinkHelper.handleLinkClick(this, hit.url(), hit.itemId())) {
                     return true;
                 }
             }
@@ -1425,7 +1704,7 @@ public final class MarkdownWidgetRenderer {
         }
     }
 
-    // 图片与动图控件：支持物品图标、资源包直接路径（含 assets/... 与 GIF）、配置目录本地图片/GIF/.drawio.png 与网络图片
+    // 图片与动图控件：支持物品图标、资源包直接路径（含 assets/... 与 GIF）、本地图片/GIF、尺寸缩放（=WxH）、左中右对齐、悬停提示与可点击跳转
     private static final class ImageBlockWidget extends Widget {
         private static final int MAX_IMAGE_HEIGHT = 260;
 
@@ -1440,13 +1719,25 @@ public final class MarkdownWidgetRenderer {
         @Nullable
         private final String statusText;
         private final String alt;
+        private final MarkdownBlock.Alignment alignment;
+        @Nullable
+        private final String linkUrl;
+        @Nullable
+        private final String hoverText;
+        @Nullable
+        private final String itemId;
         private final int drawWidth;
         private final int drawHeight;
 
         private ImageBlockWidget(Panel panel, MarkdownBlock.ImageBlock block, String currentDocPath, int width) {
             super(panel);
             this.alt = block.alt();
+            this.alignment = block.alignment() != null ? block.alignment() : MarkdownBlock.Alignment.CENTER;
+            this.linkUrl = block.linkUrl();
+            this.hoverText = block.hoverText();
             String src = block.source().trim();
+            Integer reqW = block.requestedWidth();
+            Integer reqH = block.requestedHeight();
 
             Icon tmpIcon = null;
             ResourceLocation tmpStaticId = null;
@@ -1454,42 +1745,46 @@ public final class MarkdownWidgetRenderer {
             int tmpStaticH = 0;
             AnimatedGifCache.DecodedGif tmpGif = null;
             String tmpStatus = null;
+            String tmpItemId = null;
             int tmpDrawW = 0;
             int tmpDrawH = 0;
 
             if (src.startsWith("item:")) {
                 String itemIdStr = src.substring("item:".length()).trim();
-                ResourceLocation itemId = ResourceLocation.tryParse(itemIdStr);
-                Item item = itemId != null ? BuiltInRegistries.ITEM.get(itemId) : Items.AIR;
-                tmpIcon = item != Items.AIR ? ItemIcon.getItemIcon(new ItemStack(item)) : Icon.empty();
-                tmpDrawW = 24;
-                tmpDrawH = 24;
+                tmpItemId = MarkdownLinkAction.normalizeItemId(itemIdStr);
+                ItemStack stack = QuestLinkHelper.resolveItemStack(tmpItemId);
+                tmpIcon = !stack.isEmpty() ? ItemIcon.getItemIcon(stack) : Icon.empty();
+                int[] sized = applyRequestedSize(24, 24, reqW, reqH, width, MAX_IMAGE_HEIGHT, false);
+                tmpDrawW = sized[0];
+                tmpDrawH = sized[1];
             } else if (src.startsWith("http://") || src.startsWith("https://")) {
                 tmpIcon = Icon.getIcon(src);
-                tmpDrawW = Math.min(width, 96);
-                tmpDrawH = tmpDrawW;
+                int[] sized = applyRequestedSize(96, 96, reqW, reqH, width, MAX_IMAGE_HEIGHT, false);
+                tmpDrawW = sized[0];
+                tmpDrawH = sized[1];
             } else {
                 ResourceLocation resourceLoc = resolveResourcePackImage(src);
                 if (resourceLoc != null) {
                     ResolvedResource resolved = loadResourcePackMedia(resourceLoc);
                     if (resolved.gif() != null && resolved.gif().isReady()) {
                         tmpGif = resolved.gif();
-                        int[] fit = fitDimensions(tmpGif.width(), tmpGif.height(), width, MAX_IMAGE_HEIGHT);
+                        int[] fit = applyRequestedSize(tmpGif.width(), tmpGif.height(), reqW, reqH, width, MAX_IMAGE_HEIGHT, true);
                         tmpDrawW = fit[0];
                         tmpDrawH = fit[1];
                     } else if (resolved.staticTex() != null && resolved.staticTex().isReady()) {
                         tmpStaticId = resolved.staticTex().textureId();
                         tmpStaticW = resolved.staticTex().pixelWidth();
                         tmpStaticH = resolved.staticTex().pixelHeight();
-                        int[] fit = fitDimensions(tmpStaticW, tmpStaticH, width, MAX_IMAGE_HEIGHT);
+                        int[] fit = applyRequestedSize(tmpStaticW, tmpStaticH, reqW, reqH, width, MAX_IMAGE_HEIGHT, true);
                         tmpDrawW = fit[0];
                         tmpDrawH = fit[1];
                     } else {
                         tmpStaticId = resourceLoc;
                         tmpStaticW = 64;
                         tmpStaticH = 64;
-                        tmpDrawW = Math.min(width, 64);
-                        tmpDrawH = tmpDrawW;
+                        int[] fit = applyRequestedSize(64, 64, reqW, reqH, width, MAX_IMAGE_HEIGHT, false);
+                        tmpDrawW = fit[0];
+                        tmpDrawH = fit[1];
                     }
                 } else if (!src.contains(":")) {
                     // 配置目录本地图片或 GIF（支持 .drawio.png、../ 相对当前 .md 所在目录或 docs 根目录）
@@ -1498,7 +1793,7 @@ public final class MarkdownWidgetRenderer {
                     switch (asset.status()) {
                         case READY_GIF -> {
                             tmpGif = asset.gif();
-                            int[] fit = fitDimensions(tmpGif.width(), tmpGif.height(), width, MAX_IMAGE_HEIGHT);
+                            int[] fit = applyRequestedSize(tmpGif.width(), tmpGif.height(), reqW, reqH, width, MAX_IMAGE_HEIGHT, true);
                             tmpDrawW = fit[0];
                             tmpDrawH = fit[1];
                         }
@@ -1506,7 +1801,7 @@ public final class MarkdownWidgetRenderer {
                             tmpStaticId = asset.staticTexture().textureId();
                             tmpStaticW = asset.staticTexture().pixelWidth();
                             tmpStaticH = asset.staticTexture().pixelHeight();
-                            int[] fit = fitDimensions(tmpStaticW, tmpStaticH, width, MAX_IMAGE_HEIGHT);
+                            int[] fit = applyRequestedSize(tmpStaticW, tmpStaticH, reqW, reqH, width, MAX_IMAGE_HEIGHT, true);
                             tmpDrawW = fit[0];
                             tmpDrawH = fit[1];
                         }
@@ -1517,8 +1812,9 @@ public final class MarkdownWidgetRenderer {
                 } else {
                     // 回退使用 FTB Icon 解析其它命名空间图标
                     tmpIcon = Icon.getIcon(src);
-                    tmpDrawW = Math.min(width, 64);
-                    tmpDrawH = tmpDrawW;
+                    int[] fit = applyRequestedSize(64, 64, reqW, reqH, width, MAX_IMAGE_HEIGHT, false);
+                    tmpDrawW = fit[0];
+                    tmpDrawH = fit[1];
                 }
             }
 
@@ -1528,6 +1824,7 @@ public final class MarkdownWidgetRenderer {
             this.staticTexH = tmpStaticH;
             this.gif = tmpGif;
             this.statusText = tmpStatus;
+            this.itemId = tmpItemId;
             this.drawWidth = tmpDrawW;
             this.drawHeight = tmpDrawH;
 
@@ -1536,9 +1833,28 @@ public final class MarkdownWidgetRenderer {
             setSize(width, totalH);
         }
 
+        private int computeAlignedX(int baseX, int totalW, int elemW) {
+            return switch (alignment) {
+                case LEFT -> baseX;
+                case RIGHT -> baseX + Math.max(0, totalW - elemW);
+                case CENTER -> baseX + Math.max(0, (totalW - elemW) / 2);
+            };
+        }
+
+        private boolean isMouseOverImage() {
+            if (drawWidth <= 0 || drawHeight <= 0) {
+                return false;
+            }
+            int drawX = computeAlignedX(getX(), width, drawWidth);
+            int drawY = getY() + 1;
+            int mx = getMouseX();
+            int my = getMouseY();
+            return mx >= drawX && mx <= drawX + drawWidth && my >= drawY && my <= drawY + drawHeight;
+        }
+
         @Override
         public void draw(GuiGraphics graphics, Theme theme, int x, int y, int w, int h) {
-            int drawX = x + Math.max(0, (w - drawWidth) / 2);
+            int drawX = computeAlignedX(x, w, drawWidth);
             if (gif != null && gif.isReady()) {
                 RenderSystem.enableBlend();
                 graphics.blit(
@@ -1576,13 +1892,47 @@ public final class MarkdownWidgetRenderer {
                 graphics.drawString(font, statusText, x + 2, y + 3, 0xFFB0BAC5, false);
             }
 
+            if ((linkUrl != null || itemId != null) && isMouseOverImage()) {
+                int bx1 = drawX - 1;
+                int by1 = y;
+                int bx2 = drawX + drawWidth + 1;
+                int by2 = y + drawHeight + 2;
+                int border = 0xCC58A6FF;
+                graphics.fill(bx1, by1, bx2, by1 + 1, border);
+                graphics.fill(bx1, by2 - 1, bx2, by2, border);
+                graphics.fill(bx1, by1, bx1 + 1, by2, border);
+                graphics.fill(bx2 - 1, by1, bx2, by2, border);
+            }
+
             if (!alt.isEmpty()) {
                 Font font = MarkdownFontManager.bodyFont();
                 int textW = font.width(alt);
-                int textX = x + Math.max(0, (w - textW) / 2);
+                int textX = computeAlignedX(x, w, textW);
                 int altY = y + (statusText != null ? 17 : drawHeight + 4);
                 graphics.drawString(font, alt, textX, altY, 0xFFB0BAC5, false);
             }
+        }
+
+        @Override
+        public void addMouseOverText(TooltipList list) {
+            if (!isMouseOverImage()) {
+                return;
+            }
+            if (linkUrl != null || hoverText != null || itemId != null) {
+                String effectiveUrl = linkUrl != null ? linkUrl : (itemId != null ? ("item:" + itemId) : null);
+                QuestLinkHelper.appendLinkTooltip(effectiveUrl, hoverText, itemId, list);
+            }
+        }
+
+        @Override
+        public boolean mousePressed(MouseButton button) {
+            if (button.isLeft() && isMouseOverImage() && (linkUrl != null || itemId != null)) {
+                String effectiveUrl = linkUrl != null ? linkUrl : ("item:" + itemId);
+                if (QuestLinkHelper.handleLinkClick(this, effectiveUrl, itemId)) {
+                    return true;
+                }
+            }
+            return super.mousePressed(button);
         }
 
         private record ResolvedResource(
@@ -1685,6 +2035,60 @@ public final class MarkdownWidgetRenderer {
                 cleaned = cleaned.substring(1);
             }
             return cleaned;
+        }
+
+        private static int[] applyRequestedSize(
+                int srcW,
+                int srcH,
+                @Nullable Integer reqW,
+                @Nullable Integer reqH,
+                int maxW,
+                int maxH,
+                boolean allowSmallBoost
+        ) {
+            if (reqW == null && reqH == null) {
+                if (allowSmallBoost) {
+                    return fitDimensions(srcW, srcH, maxW, maxH);
+                }
+                float w = Math.max(1, srcW);
+                float h = Math.max(1, srcH);
+                if (w > maxW) {
+                    float r = maxW / w;
+                    w *= r;
+                    h *= r;
+                }
+                if (h > maxH) {
+                    float r = maxH / h;
+                    w *= r;
+                    h *= r;
+                }
+                return new int[]{Math.max(1, Math.round(w)), Math.max(1, Math.round(h))};
+            }
+            float naturalW = Math.max(1, srcW);
+            float naturalH = Math.max(1, srcH);
+            float w;
+            float h;
+            if (reqW != null && reqH != null) {
+                w = reqW;
+                h = reqH;
+            } else if (reqW != null) {
+                w = reqW;
+                h = naturalH * (w / naturalW);
+            } else {
+                h = reqH;
+                w = naturalW * (h / naturalH);
+            }
+            if (w > maxW) {
+                float r = maxW / w;
+                w *= r;
+                h *= r;
+            }
+            if (h > maxH) {
+                float r = maxH / h;
+                w *= r;
+                h *= r;
+            }
+            return new int[]{Math.max(1, Math.round(w)), Math.max(1, Math.round(h))};
         }
 
         private static int[] fitDimensions(int srcW, int srcH, int maxW, int maxH) {
@@ -1848,7 +2252,7 @@ public final class MarkdownWidgetRenderer {
         }
 
         @Nullable
-        private String findLinkAtMouse() {
+        private LinkHit findLinkAtMouse() {
             int mx = getMouseX();
             int my = getMouseY();
             int curY = getY();
@@ -1876,17 +2280,17 @@ public final class MarkdownWidgetRenderer {
 
         @Override
         public void addMouseOverText(TooltipList list) {
-            String url = findLinkAtMouse();
-            if (url != null) {
-                QuestLinkHelper.appendLinkTooltip(url, list);
+            LinkHit hit = findLinkAtMouse();
+            if (hit != null) {
+                QuestLinkHelper.appendLinkTooltip(hit.url(), hit.hoverText(), hit.itemId(), list);
             }
         }
 
         @Override
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
-                String url = findLinkAtMouse();
-                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                LinkHit hit = findLinkAtMouse();
+                if (hit != null && QuestLinkHelper.handleLinkClick(this, hit.url(), hit.itemId())) {
                     return true;
                 }
             }

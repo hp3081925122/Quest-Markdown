@@ -31,5 +31,17 @@
   "quest_markdown.formula.right_click_hint": "编辑模式：右键可直接用公式助手修改",
   "quest_markdown.quest_link.jump": "跳转到任务：%s",
   "quest_markdown.quest_link.jump_page": "跳转到任务：%s（第 %s 页）",
-  "quest_markdown.quest_link.missing": "未找到目标任务：%s"
+  "quest_markdown.quest_link.missing": "未找到目标任务：%s",
+  "quest_markdown.item_link.missing": "未找到物品：%s",
+  "quest_markdown.link.copy": "点击复制：%s",
+  "quest_markdown.link.copied": "已复制到剪贴板",
+  "quest_markdown.link.suggest": "点击填入聊天栏：%s",
+  "quest_markdown.link.command": "点击执行指令：%s",
+  "quest_markdown.link.docs": "点击打开模组文档：%s",
+  "quest_markdown.link.recipe_hint": "左键点击查看合成配方",
+  "quest_markdown.callout.note": "说明",
+  "quest_markdown.callout.tip": "提示",
+  "quest_markdown.callout.important": "重要",
+  "quest_markdown.callout.warning": "警告",
+  "quest_markdown.callout.caution": "危险"
 }
