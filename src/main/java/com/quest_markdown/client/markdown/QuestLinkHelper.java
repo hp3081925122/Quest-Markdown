@@ -157,7 +157,11 @@ public final class QuestLinkHelper {
             return;
         }
 
-        String effectiveItemId = itemId;
+        // 仅当未指定外层非物品动作（如 quest:/copy:/command:）时，才按物品/配方展示真实 ItemStack 悬停提示
+        boolean isItemOrRecipeAction = action == null
+                || action.kind() == MarkdownLinkAction.Kind.ITEM
+                || action.kind() == MarkdownLinkAction.Kind.RECIPE;
+        String effectiveItemId = isItemOrRecipeAction ? itemId : null;
         if (effectiveItemId == null && action != null
                 && (action.kind() == MarkdownLinkAction.Kind.ITEM || action.kind() == MarkdownLinkAction.Kind.RECIPE)) {
             effectiveItemId = action.payload();
