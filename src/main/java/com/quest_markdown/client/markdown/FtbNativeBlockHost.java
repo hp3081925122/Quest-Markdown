@@ -6,4 +6,7 @@ public interface FtbNativeBlockHost {
     int EMBEDDED_FTB_READONLY_LINE = -100;
 
     void quest_markdown$appendNativeFtbEntry(String rawEntry, int availableWidth);
+
+    // 设置指定任务在详情面板中的当前页码（0 起始），供 1.20.1 跨任务带页码跳转复用
+    void quest_markdown$setQuestPage(long questId, int pageIndex);
 }

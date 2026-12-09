@@ -28,5 +28,8 @@
   "quest_markdown.formula.edit_this": "Edit Formula in Helper (∑)",
   "quest_markdown.formula.edit_ith": "Edit Formula %s: %s",
   "quest_markdown.formula.edit_native_line": "Edit Vanilla Description Text",
-  "quest_markdown.formula.right_click_hint": "Edit mode: Right-click to edit formula directly"
+  "quest_markdown.formula.right_click_hint": "Edit mode: Right-click to edit formula directly",
+  "quest_markdown.quest_link.jump": "Go to Quest: %s",
+  "quest_markdown.quest_link.jump_page": "Go to Quest: %s (Page %s)",
+  "quest_markdown.quest_link.missing": "Quest not found: %s"
 }

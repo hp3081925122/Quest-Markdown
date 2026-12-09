@@ -52,6 +52,8 @@ public final class MarkdownWidgetRenderer {
     private static final int CODE_PILL_TEXT = 0xFFE2E8F0;
     private static final int LINK_COLOR = 0xFF58A6FF;
     private static final int LINK_HOVER_COLOR = 0xFF8CC5FF;
+    private static final int MISSING_LINK_COLOR = 0xFFF87171;
+    private static final int MISSING_LINK_HOVER_COLOR = 0xFFFCA5A5;
 
     private static final float CODE_PILL_PAD_X = 3.0F;
     private static final float CODE_PILL_MARGIN_X = 1.5F;
@@ -343,7 +345,11 @@ public final class MarkdownWidgetRenderer {
 
         int color;
         if (run.linkUrl() != null) {
-            color = hoveredLink ? LINK_HOVER_COLOR : LINK_COLOR;
+            if (run.color() != null) {
+                color = run.color() == MISSING_LINK_COLOR && hoveredLink ? MISSING_LINK_HOVER_COLOR : run.color();
+            } else {
+                color = hoveredLink ? LINK_HOVER_COLOR : LINK_COLOR;
+            }
         } else if (run.color() != null) {
             color = run.color();
         } else if (run.code()) {
@@ -491,10 +497,53 @@ public final class MarkdownWidgetRenderer {
             return mergedLines;
         }
 
+        // 在布局与自然宽测量前一次性解析自动任务标题（[[任务ID]] / [](#任务ID)）与失效任务着色，避免每帧重复查询
+        private static List<MarkdownBlock.InlineRun> resolveDisplayRuns(List<MarkdownBlock.InlineRun> runs) {
+            if (runs == null || runs.isEmpty()) {
+                return runs;
+            }
+            boolean needsTransform = false;
+            for (MarkdownBlock.InlineRun run : runs) {
+                if (run.linkUrl() != null && (run.text().isEmpty() || (run.color() == null && QuestLinkHelper.isMissingTarget(run.linkUrl())))) {
+                    needsTransform = true;
+                    break;
+                }
+            }
+            if (!needsTransform) {
+                return runs;
+            }
+            List<MarkdownBlock.InlineRun> resolved = new ArrayList<>(runs.size());
+            for (MarkdownBlock.InlineRun run : runs) {
+                if (run.linkUrl() != null) {
+                    boolean autoTitle = run.text().isEmpty();
+                    boolean missing = run.color() == null && QuestLinkHelper.isMissingTarget(run.linkUrl());
+                    if (autoTitle || missing) {
+                        String text = autoTitle ? QuestLinkHelper.resolveAutoTitle(run.linkUrl()) : run.text();
+                        Integer color = missing ? Integer.valueOf(MISSING_LINK_COLOR) : run.color();
+                        resolved.add(new MarkdownBlock.InlineRun(
+                                text,
+                                run.bold(),
+                                run.italic(),
+                                run.strikethrough(),
+                                run.underlined(),
+                                run.code(),
+                                run.math(),
+                                color,
+                                run.linkUrl()
+                        ));
+                        continue;
+                    }
+                }
+                resolved.add(run);
+            }
+            return resolved;
+        }
+
         static float measureNaturalWidth(List<MarkdownBlock.InlineRun> runs, int defaultColor, boolean isHeading) {
+            List<MarkdownBlock.InlineRun> displayRuns = resolveDisplayRuns(runs);
             float maxLine = 0.0F;
             float current = 0.0F;
-            for (MarkdownBlock.InlineRun run : runs) {
+            for (MarkdownBlock.InlineRun run : displayRuns) {
                 if (run.isLineBreak()) {
                     maxLine = Math.max(maxLine, current);
                     current = 0.0F;
@@ -525,13 +574,14 @@ public final class MarkdownWidgetRenderer {
                 boolean isHeading,
                 int lineHeight
         ) {
+            List<MarkdownBlock.InlineRun> displayRuns = resolveDisplayRuns(runs);
             float limit = Math.max(24.0F, maxWidth);
             List<LaidOutLine> lines = new ArrayList<>();
             List<LaidOutSegment> currentLine = new ArrayList<>();
             float cursorX = 0.0F;
             int currentLineH = lineHeight;
 
-            for (MarkdownBlock.InlineRun run : runs) {
+            for (MarkdownBlock.InlineRun run : displayRuns) {
                 if (run.isLineBreak()) {
                     lines.add(new LaidOutLine(currentLine, cursorX, currentLineH));
                     currentLine = new ArrayList<>();
@@ -905,7 +955,7 @@ public final class MarkdownWidgetRenderer {
         public void addMouseOverText(TooltipList list) {
             String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
             if (url != null) {
-                list.string(url);
+                QuestLinkHelper.appendLinkTooltip(url, list);
             }
             if (editContext != null && editContext.canEdit()) {
                 list.add(Component.translatable("quest_markdown.formula.right_click_hint").withStyle(ChatFormatting.GRAY));
@@ -916,7 +966,7 @@ public final class MarkdownWidgetRenderer {
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
                 String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-                if (url != null && handleClick(url)) {
+                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
                     return true;
                 }
             }
@@ -974,6 +1024,25 @@ public final class MarkdownWidgetRenderer {
                 graphics.fill(x, lineY, x + w, lineY + 1, 0x558B949E);
             }
         }
+
+        @Override
+        public void addMouseOverText(TooltipList list) {
+            String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+            if (url != null) {
+                QuestLinkHelper.appendLinkTooltip(url, list);
+            }
+        }
+
+        @Override
+        public boolean mousePressed(MouseButton button) {
+            if (button.isLeft() && isMouseOver()) {
+                String url = layout.findLinkAt(getX(), getY(), width, scale, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                    return true;
+                }
+            }
+            return super.mousePressed(button);
+        }
     }
 
     private static final class ListItemWidget extends Widget {
@@ -1015,7 +1084,7 @@ public final class MarkdownWidgetRenderer {
         public void addMouseOverText(TooltipList list) {
             String url = layout.findLinkAt(getX() + indentPx + MARKER_GAP, getY(), width - indentPx - MARKER_GAP, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
             if (url != null) {
-                list.string(url);
+                QuestLinkHelper.appendLinkTooltip(url, list);
             }
         }
 
@@ -1023,7 +1092,7 @@ public final class MarkdownWidgetRenderer {
         public boolean mousePressed(MouseButton button) {
             if (button.isLeft() && isMouseOver()) {
                 String url = layout.findLinkAt(getX() + indentPx + MARKER_GAP, getY(), width - indentPx - MARKER_GAP, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
-                if (url != null && handleClick(url)) {
+                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
                     return true;
                 }
             }
@@ -1076,6 +1145,39 @@ public final class MarkdownWidgetRenderer {
                 layout.draw(graphics, x + PAD_LEFT, curY, w - PAD_LEFT - PAD_RIGHT, 1.0F, MarkdownBlock.Alignment.LEFT, QUOTE_TEXT_COLOR, false, getMouseX(), getMouseY());
                 curY += layout.totalHeight;
             }
+        }
+
+        @Nullable
+        private String findLinkAtMouse() {
+            int curY = getY() + PAD_Y;
+            int contentW = width - PAD_LEFT - PAD_RIGHT;
+            for (RichTextLayout layout : lineLayouts) {
+                String url = layout.findLinkAt(getX() + PAD_LEFT, curY, contentW, 1.0F, MarkdownBlock.Alignment.LEFT, getMouseX(), getMouseY());
+                if (url != null) {
+                    return url;
+                }
+                curY += layout.totalHeight;
+            }
+            return null;
+        }
+
+        @Override
+        public void addMouseOverText(TooltipList list) {
+            String url = findLinkAtMouse();
+            if (url != null) {
+                QuestLinkHelper.appendLinkTooltip(url, list);
+            }
+        }
+
+        @Override
+        public boolean mousePressed(MouseButton button) {
+            if (button.isLeft() && isMouseOver()) {
+                String url = findLinkAtMouse();
+                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                    return true;
+                }
+            }
+            return super.mousePressed(button);
         }
     }
 
@@ -1743,6 +1845,52 @@ public final class MarkdownWidgetRenderer {
                 curY += rh;
             }
             graphics.fill(x, curY, x + tableWidth, curY + 1, borderColor);
+        }
+
+        @Nullable
+        private String findLinkAtMouse() {
+            int mx = getMouseX();
+            int my = getMouseY();
+            int curY = getY();
+            for (int r = 0; r < cellLayouts.size(); r++) {
+                int rh = rowHeights[r];
+                if (my >= curY && my < curY + rh) {
+                    int curX = getX();
+                    List<RichTextLayout> row = cellLayouts.get(r);
+                    for (int c = 0; c < colCount; c++) {
+                        int cw = colWidths[c];
+                        if (mx >= curX && mx < curX + cw) {
+                            RichTextLayout layout = row.get(c);
+                            MarkdownBlock.Alignment align = c < alignments.size() ? alignments.get(c) : MarkdownBlock.Alignment.LEFT;
+                            int cellY = curY + Math.max(CELL_PAD_Y, (rh - layout.totalHeight) / 2);
+                            return layout.findLinkAt(curX + CELL_PAD_X, cellY, cw - CELL_PAD_X * 2, 1.0F, align, mx, my);
+                        }
+                        curX += cw;
+                    }
+                    return null;
+                }
+                curY += rh;
+            }
+            return null;
+        }
+
+        @Override
+        public void addMouseOverText(TooltipList list) {
+            String url = findLinkAtMouse();
+            if (url != null) {
+                QuestLinkHelper.appendLinkTooltip(url, list);
+            }
+        }
+
+        @Override
+        public boolean mousePressed(MouseButton button) {
+            if (button.isLeft() && isMouseOver()) {
+                String url = findLinkAtMouse();
+                if (url != null && QuestLinkHelper.handleLinkClick(this, url)) {
+                    return true;
+                }
+            }
+            return super.mousePressed(button);
         }
     }
 }

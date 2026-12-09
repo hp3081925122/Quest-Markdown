@@ -22,6 +22,7 @@ import dev.ftb.mods.ftblibrary.util.client.ImageComponent;
 import dev.ftb.mods.ftbquests.client.gui.ImageComponentWidget;
 import dev.ftb.mods.ftbquests.client.gui.quests.ViewQuestPanel;
 import dev.ftb.mods.ftbquests.quest.Quest;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
@@ -50,6 +51,9 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
 
     @Shadow
     private BlankPanel panelText;
+
+    @Shadow
+    private Long2IntMap currentPages;
 
     @Unique
     private int quest_markdown$currentDescLineIndex = -1;
@@ -294,6 +298,13 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
         field.setText(parsed);
         field.setWidth(availableWidth);
         this.panelText.add(field);
+    }
+
+    @Override
+    public void quest_markdown$setQuestPage(long questId, int pageIndex) {
+        if (this.currentPages != null) {
+            this.currentPages.put(questId, Math.max(0, pageIndex));
+        }
     }
 
     @Unique
