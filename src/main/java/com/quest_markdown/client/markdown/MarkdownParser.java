@@ -263,7 +263,7 @@ public final class MarkdownParser {
         }
 
         private InlineState withLink(String url) {
-            return new InlineState(bold, italic, strikethrough, true, 0xFF58A6FF, url);
+            return new InlineState(bold, italic, strikethrough, true, null, url);
         }
     }
 
@@ -369,18 +369,71 @@ public final class MarkdownParser {
                 }
             }
 
-            // 链接 [label](url)
+            // Wiki 风格任务引用 [[任务ID]] / [[任务ID/页码]] / [[任务ID|自定义文字]]
+            if (text.startsWith("[[", i)) {
+                int closeDouble = text.indexOf("]]", i + 2);
+                if (closeDouble > i + 2) {
+                    String inside = text.substring(i + 2, closeDouble);
+                    int pipe = inside.indexOf('|');
+                    String targetRaw = pipe >= 0 ? inside.substring(0, pipe).trim() : inside.trim();
+                    String aliasRaw = pipe >= 0 ? inside.substring(pipe + 1).trim() : "";
+                    QuestLinkTarget questTarget = QuestLinkTarget.parseWikiTarget(targetRaw);
+                    if (questTarget != null) {
+                        flush(buffer, state, out);
+                        String canonicalUrl = questTarget.toCanonicalUrl();
+                        if (aliasRaw.isEmpty()) {
+                            // 空文本 + linkUrl 表示在渲染阶段按当前任务书语言动态解析目标标题
+                            out.add(new MarkdownBlock.InlineRun(
+                                    "",
+                                    state.bold,
+                                    state.italic,
+                                    state.strikethrough,
+                                    true,
+                                    false,
+                                    false,
+                                    null,
+                                    canonicalUrl
+                            ));
+                        } else {
+                            parseInlineRecursive(aliasRaw, state.withLink(canonicalUrl), out);
+                        }
+                        i = closeDouble + 2;
+                        continue;
+                    }
+                }
+            }
+
+            // 链接 [label](url)，同时支持空标签任务引用 [](#任务ID) / [](quest:任务ID/页码) 自动显示目标任务标题
             if (c == '[') {
                 int closeBracket = text.indexOf(']', i + 1);
-                if (closeBracket > i + 1 && closeBracket + 1 < len && text.charAt(closeBracket + 1) == '(') {
+                if (closeBracket >= i + 1 && closeBracket + 1 < len && text.charAt(closeBracket + 1) == '(') {
                     int closeParen = text.indexOf(')', closeBracket + 2);
                     if (closeParen > closeBracket + 2) {
-                        flush(buffer, state, out);
                         String label = text.substring(i + 1, closeBracket);
                         String url = text.substring(closeBracket + 2, closeParen).trim();
-                        parseInlineRecursive(label, state.withLink(url), out);
-                        i = closeParen + 1;
-                        continue;
+                        QuestLinkTarget questTarget = QuestLinkTarget.parseLinkUrl(url);
+                        if (!label.isEmpty()) {
+                            flush(buffer, state, out);
+                            String effectiveUrl = questTarget != null ? questTarget.toCanonicalUrl() : url;
+                            parseInlineRecursive(label, state.withLink(effectiveUrl), out);
+                            i = closeParen + 1;
+                            continue;
+                        } else if (questTarget != null) {
+                            flush(buffer, state, out);
+                            out.add(new MarkdownBlock.InlineRun(
+                                    "",
+                                    state.bold,
+                                    state.italic,
+                                    state.strikethrough,
+                                    true,
+                                    false,
+                                    false,
+                                    null,
+                                    questTarget.toCanonicalUrl()
+                            ));
+                            i = closeParen + 1;
+                            continue;
+                        }
                     }
                 }
             }
@@ -499,20 +552,63 @@ public final class MarkdownParser {
         return true;
     }
 
+    // 拆分表格单元格：忽略反引号行内代码、[[ID|别名]] 任务引用以及 \| 转义中的竖线
     private static List<String> splitTableRow(String line) {
         String s = line.trim();
         if (s.startsWith("|")) {
             s = s.substring(1);
         }
-        if (s.endsWith("|")) {
+        if (s.endsWith("|") && !isEscapedPipeAtEnd(s)) {
             s = s.substring(0, s.length() - 1);
         }
-        String[] parts = s.split("\\|", -1);
-        List<String> result = new ArrayList<>(parts.length);
-        for (String part : parts) {
-            result.add(part.trim());
+
+        List<String> result = new ArrayList<>();
+        StringBuilder cell = new StringBuilder();
+        boolean inCode = false;
+        int wikiDepth = 0;
+        for (int idx = 0; idx < s.length(); idx++) {
+            char ch = s.charAt(idx);
+            if (ch == '\\' && idx + 1 < s.length() && s.charAt(idx + 1) == '|') {
+                cell.append('|');
+                idx++;
+                continue;
+            }
+            if (ch == '`') {
+                inCode = !inCode;
+                cell.append(ch);
+                continue;
+            }
+            if (!inCode) {
+                if (ch == '[' && idx + 1 < s.length() && s.charAt(idx + 1) == '[') {
+                    wikiDepth++;
+                    cell.append("[[");
+                    idx++;
+                    continue;
+                }
+                if (ch == ']' && wikiDepth > 0 && idx + 1 < s.length() && s.charAt(idx + 1) == ']') {
+                    wikiDepth--;
+                    cell.append("]]");
+                    idx++;
+                    continue;
+                }
+                if (ch == '|' && wikiDepth == 0) {
+                    result.add(cell.toString().trim());
+                    cell.setLength(0);
+                    continue;
+                }
+            }
+            cell.append(ch);
         }
+        result.add(cell.toString().trim());
         return result;
+    }
+
+    private static boolean isEscapedPipeAtEnd(String text) {
+        int backslashes = 0;
+        for (int idx = text.length() - 2; idx >= 0 && text.charAt(idx) == '\\'; idx--) {
+            backslashes++;
+        }
+        return (backslashes & 1) == 1;
     }
 
     private static List<MarkdownBlock.Alignment> parseTableAlignments(String sepLine, int colCount) {

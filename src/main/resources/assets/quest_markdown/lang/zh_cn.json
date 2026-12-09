@@ -28,5 +28,8 @@
   "quest_markdown.formula.edit_this": "用公式助手编辑此公式 (∑)",
   "quest_markdown.formula.edit_ith": "编辑公式 %s：%s",
   "quest_markdown.formula.edit_native_line": "编辑原生任务描述文本",
-  "quest_markdown.formula.right_click_hint": "编辑模式：右键可直接用公式助手修改"
+  "quest_markdown.formula.right_click_hint": "编辑模式：右键可直接用公式助手修改",
+  "quest_markdown.quest_link.jump": "跳转到任务：%s",
+  "quest_markdown.quest_link.jump_page": "跳转到任务：%s（第 %s 页）",
+  "quest_markdown.quest_link.missing": "未找到目标任务：%s"
 }
