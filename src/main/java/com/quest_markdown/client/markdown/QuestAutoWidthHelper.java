@@ -32,7 +32,7 @@ public final class QuestAutoWidthHelper {
             }
         }
         if (uniqueDocs.isEmpty()) {
-            for (Component component : quest.getDescription()) {
+            for (Component component : FtbQuestCompat.current().extractDescriptionComponents(quest)) {
                 String plain = component.getString();
                 if (plain.indexOf(':') >= 0) {
                     MarkdownDocumentReference.parse(plain).ifPresent(uniqueDocs::add);

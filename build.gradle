@@ -18,6 +18,19 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
+configurations {
+    // 新版 FTB Quests 2101.1.40+ 独立编译依赖，仅用于 ftbV41 适配源码集，不进入默认运行时类路径
+    ftbV41Deps
+}
+
+sourceSets {
+    ftbV41 {
+        java {
+            srcDir 'src/ftbV41/java'
+        }
+    }
+}
+
 repositories {
     mavenCentral()
     maven { url = 'https://maven.ftb.dev/releases' }
@@ -46,6 +59,7 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet sourceSets.main
+            sourceSet sourceSets.ftbV41
         }
     }
 }
@@ -53,6 +67,11 @@ neoForge {
 configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
+
+sourceSets.ftbV41.compileClasspath += sourceSets.main.output + configurations.ftbV41Deps +
+        configurations.compileClasspath.filter { File f ->
+            !f.name.startsWith('ftb-quests-') && !f.name.startsWith('ftb-library-')
+        }
 
 dependencies {
     implementation "org.hp.hpslib:hpslib:${hpslib_version}"
@@ -69,6 +88,12 @@ dependencies {
         transitive = false
     }
     compileOnly("dev.ftb.mods:ftb-quests-neoforge:${ftb_quests_version}") {
+        transitive = false
+    }
+    ftbV41Deps("dev.ftb.mods:ftb-library-neoforge:${ftb_library_v41_version}") {
+        transitive = false
+    }
+    ftbV41Deps("dev.ftb.mods:ftb-quests-neoforge:${ftb_quests_v41_version}") {
         transitive = false
     }
 
@@ -113,6 +138,10 @@ neoForge.ideSyncTask generateModMetadata
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+tasks.named('jar') {
+    from sourceSets.ftbV41.output
 }
 
 tasks.withType(JavaExec).configureEach {

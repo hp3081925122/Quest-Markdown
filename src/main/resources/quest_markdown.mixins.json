@@ -2,13 +2,17 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.quest_markdown.mixin",
+  "plugin": "com.quest_markdown.mixin.QuestMarkdownMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "QuestMixin"
   ],
   "client": [
     "TextFieldAccessor",
-    "ViewQuestPanelMixin"
+    "TextUtilsV41Mixin",
+    "ViewQuestPanelMixin",
+    "ViewQuestPanelLegacyMixin",
+    "ViewQuestPanelV41Mixin"
   ],
   "injectors": {
     "defaultRequire": 1

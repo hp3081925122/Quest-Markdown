@@ -1,7 +1,6 @@
 package com.quest_markdown.client.markdown;
 
 import com.quest_markdown.QuestMarkdown;
-import dev.ftb.mods.ftbquests.util.TextUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.network.chat.Component;
@@ -84,7 +83,7 @@ public final class FtbNativeBlockParser {
             }
         }
         try {
-            return TextUtils.parseRawText(rawEntry, effectiveLookup);
+            return FtbQuestCompat.current().parseRawEntryAsComponent(rawEntry, effectiveLookup);
         } catch (Throwable throwable) {
             QuestMarkdown.LOGGER.warn("Failed to parse embedded FTB entry: {}", throwable.getMessage());
             return Component.literal(rawEntry);
