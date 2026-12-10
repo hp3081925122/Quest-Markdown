@@ -76,11 +76,6 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
         throw new AssertionError();
     }
 
-    @Shadow
-    private ImageComponentWidget makeImageComponentWidget(ImageComponent component, int index) {
-        throw new AssertionError();
-    }
-
     protected ViewQuestPanelMixin(Panel panel) {
         super(panel);
     }
@@ -297,10 +292,25 @@ public abstract class ViewQuestPanelMixin extends ModalPanel implements FtbNativ
         ViewQuestPanel self = (ViewQuestPanel) (Object) this;
         ImageComponent imageComponent = this.findImageComponent(component);
         if (imageComponent != null) {
-            ImageComponentWidget imgWidget = this.makeImageComponentWidget(
+            // 直接构造并按 FTB 规则布局，避免依赖在 FTB Quests 26.1.2.10 中移除的 makeImageComponentWidget，
+            // 同时兼容 26.1.2.8（无 ImageComponentWidget.layout 方法）与 26.1.2.10+。
+            ImageComponentWidget imgWidget = new ImageComponentWidget(
+                    self,
+                    this.panelText,
                     imageComponent,
                     FtbNativeBlockHost.EMBEDDED_FTB_READONLY_LINE
             );
+            int containerWidth = availableWidth > 0 ? availableWidth : this.panelText.width;
+            if (imageComponent.isFit() && imgWidget.width > 0) {
+                double scale = (double) containerWidth / (double) imgWidget.width;
+                imgWidget.setSize((int) (imgWidget.width * scale), (int) (imgWidget.height * scale));
+            } else if (imageComponent.getAlign() == ImageComponent.ImageAlign.CENTER) {
+                imgWidget.setX((containerWidth - imgWidget.width) / 2);
+            } else if (imageComponent.getAlign() == ImageComponent.ImageAlign.RIGHT) {
+                imgWidget.setX(containerWidth - imgWidget.width);
+            } else {
+                imgWidget.setX(0);
+            }
             this.panelText.add(imgWidget);
             return;
         }
