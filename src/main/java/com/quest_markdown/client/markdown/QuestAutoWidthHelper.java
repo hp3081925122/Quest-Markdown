@@ -42,13 +42,16 @@ public final class QuestAutoWidthHelper {
         return uniqueDocs.isEmpty() ? List.of() : new ArrayList<>(uniqueDocs);
     }
 
-    // 在 ViewQuestPanel.addWidgets() 开头预取文档并在编辑模式下按规则自动应用一次 min_width
+    // 在 ViewQuestPanel.addWidgets() 开头预取文档并在编辑模式下按规则自动应用或还原 min_width
     public static void prepareAndApplyAutoWidth(Quest quest, ViewQuestPanel panel, boolean canEdit) {
         if (quest == null || !QuestMarkdownConfig.ENABLE_AUTO_WINDOW_WIDTH.get()) {
             return;
         }
         List<String> docs = extractReferencedDocs(quest);
         if (docs.isEmpty()) {
+            if (canEdit && (Object) quest instanceof QuestAutoWidthAccess access) {
+                restoreOrClearAutoWidth(quest, access);
+            }
             return;
         }
 
@@ -63,6 +66,7 @@ public final class QuestAutoWidthHelper {
 
         String currentSignature = String.join("|", docs);
         String recordedSignature = access.quest_markdown$getAutoDocs();
+        int recordedAutoWidth = access.quest_markdown$getAutoWidth();
         int currentMinWidth = quest.getMinWidth();
 
         if (currentMinWidth == 0) {
@@ -75,13 +79,72 @@ public final class QuestAutoWidthHelper {
             // 作者在引用前已手动设过非 0 宽度：保留作者设置，仅记录当前文档签名
             access.quest_markdown$setAutoDocs(currentSignature);
             access.quest_markdown$setAutoWidth(0);
+            QuestMarkdown.LOGGER.debug(
+                    "Preserved existing manual min_width {} for quest {} when attaching Markdown docs [{}]",
+                    currentMinWidth,
+                    quest.getCodeString(),
+                    currentSignature
+            );
             return;
         }
 
         if (!recordedSignature.equals(currentSignature)) {
-            // 作者更新了引用的 Markdown 文档路径：按新文档内容重新计算并更新一次自动宽度
-            applyAndSync(quest, access, recommended, currentSignature);
+            if (recordedAutoWidth > 0 && currentMinWidth == recordedAutoWidth) {
+                // 当前宽度仍为本模组上次自动写入的值：按新文档内容重新计算并更新一次自动宽度
+                applyAndSync(quest, access, recommended, currentSignature);
+            } else {
+                // 作者已手动修改过宽度：保留作者设置，仅更新文档签名并清除自动宽度标记
+                access.quest_markdown$setAutoDocs(currentSignature);
+                access.quest_markdown$setAutoWidth(0);
+                if (recordedAutoWidth > 0) {
+                    MarkdownEditorActions.syncEditedQuest(quest);
+                }
+                QuestMarkdown.LOGGER.debug(
+                        "Preserved manual min_width {} for quest {} after Markdown docs changed from [{}] to [{}]",
+                        currentMinWidth,
+                        quest.getCodeString(),
+                        recordedSignature,
+                        currentSignature
+                );
+            }
         }
+    }
+
+    // 所有 Markdown 文档引用被移除后，若当前宽度仍为本模组自动写入的值，则还原为默认 0；否则保留作者手动宽度
+    private static void restoreOrClearAutoWidth(Quest quest, QuestAutoWidthAccess access) {
+        String recordedSignature = access.quest_markdown$getAutoDocs();
+        int recordedAutoWidth = access.quest_markdown$getAutoWidth();
+        if (recordedSignature.isEmpty() && recordedAutoWidth <= 0) {
+            return;
+        }
+
+        int currentMinWidth = quest.getMinWidth();
+        if (recordedAutoWidth > 0 && currentMinWidth == recordedAutoWidth) {
+            access.quest_markdown$setMinWidth(0);
+            access.quest_markdown$setAutoWidth(0);
+            access.quest_markdown$setAutoDocs("");
+            MarkdownEditorActions.syncEditedQuest(quest);
+            QuestMarkdown.LOGGER.info(
+                    "Restored auto-adjusted quest {} min_width from {} back to 0 after removing Markdown docs [{}]",
+                    quest.getCodeString(),
+                    currentMinWidth,
+                    recordedSignature
+            );
+            return;
+        }
+
+        access.quest_markdown$setAutoWidth(0);
+        access.quest_markdown$setAutoDocs("");
+        if (recordedAutoWidth > 0) {
+            MarkdownEditorActions.syncEditedQuest(quest);
+        }
+        QuestMarkdown.LOGGER.debug(
+                "Cleared Markdown auto-width metadata for quest {} while preserving manual min_width {} (recordedAutoWidth={}, prevDocs=[{}])",
+                quest.getCodeString(),
+                currentMinWidth,
+                recordedAutoWidth,
+                recordedSignature
+        );
     }
 
     // 非编辑模式或尚未写入 min_width 时的运行时兜底宽度，确保玩家打开也绝不出现超窄长条
