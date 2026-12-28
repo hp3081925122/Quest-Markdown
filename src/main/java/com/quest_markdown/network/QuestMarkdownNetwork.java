@@ -227,7 +227,10 @@ public final class QuestMarkdownNetwork {
             buf.writeBoolean(payload.found);
             buf.writeBoolean(payload.unchanged);
             buf.writeLong(payload.lastModified);
-            buf.writeUtf(payload.content, 1048576);
+            String safeContent = payload.content.length() > MarkdownDocumentRepository.MAX_SYNC_DOCUMENT_CHARS
+                    ? payload.content.substring(0, MarkdownDocumentRepository.MAX_SYNC_DOCUMENT_CHARS)
+                    : payload.content;
+            buf.writeUtf(safeContent, MarkdownDocumentRepository.MAX_SYNC_DOCUMENT_CHARS);
             buf.writeUtf(payload.errorMessage, 1024);
         }
 
@@ -238,7 +241,7 @@ public final class QuestMarkdownNetwork {
                     buf.readBoolean(),
                     buf.readBoolean(),
                     buf.readLong(),
-                    buf.readUtf(1048576),
+                    buf.readUtf(MarkdownDocumentRepository.MAX_SYNC_DOCUMENT_CHARS),
                     buf.readUtf(1024)
             );
         }
@@ -255,15 +258,19 @@ public final class QuestMarkdownNetwork {
 
     public record SyncDocListPayload(List<String> documents) {
         public static void encode(SyncDocListPayload payload, FriendlyByteBuf buf) {
-            buf.writeVarInt(payload.documents.size());
-            for (String doc : payload.documents) {
-                buf.writeUtf(doc, 512);
+            int count = Math.min(payload.documents.size(), MarkdownDocumentRepository.MAX_LISTED_DOCUMENTS);
+            buf.writeVarInt(count);
+            for (int i = 0; i < count; i++) {
+                buf.writeUtf(payload.documents.get(i), 512);
             }
         }
 
         public static SyncDocListPayload decode(FriendlyByteBuf buf) {
             int count = buf.readVarInt();
-            List<String> docs = new ArrayList<>(Math.max(0, count));
+            if (count < 0 || count > MarkdownDocumentRepository.MAX_LISTED_DOCUMENTS) {
+                throw new IllegalArgumentException("Document list size out of bounds: " + count);
+            }
+            List<String> docs = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
                 docs.add(buf.readUtf(512));
             }

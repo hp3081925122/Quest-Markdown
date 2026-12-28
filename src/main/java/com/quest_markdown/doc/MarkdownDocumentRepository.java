@@ -20,6 +20,10 @@ import java.util.stream.Stream;
 // 服务端 Markdown 文档读取与目录扫描仓库
 public final class MarkdownDocumentRepository {
     private static final Pattern LANG_CODE_PATTERN = Pattern.compile("^[a-z]{2,3}_[a-z0-9]{2,4}$");
+    // 与网络层 SyncDocPayload 的 writeUtf/readUtf 字符上限保持一致，避免超大文档编码断线
+    public static final int MAX_SYNC_DOCUMENT_CHARS = 1_048_576;
+    // 文档目录列表单次同步上限，防止超大目录或畸形网络包导致内存异常分配
+    public static final int MAX_LISTED_DOCUMENTS = 4096;
 
     private static final String SAMPLE_EN = """
             # Welcome to Quest Markdown
@@ -246,29 +250,27 @@ public final class MarkdownDocumentRepository {
         if (!Files.isDirectory(root)) {
             return AssetLoadResult.missing();
         }
-        Path realRoot;
-        try {
-            realRoot = root.toRealPath();
-        } catch (IOException e) {
-            realRoot = root;
-        }
+        Path realRoot = resolveRealRoot(root);
 
         List<Path> candidates = new ArrayList<>(4);
         // 1. 优先相对于当前已命中的 .md 文件所在目录解析（支持 ../ 跨语言子目录回指共享图片）
         if (docContextPath != null && !docContextPath.isBlank()) {
             Optional<String> sanitizedDoc = MarkdownDocumentReference.sanitizeRelativePath(docContextPath);
             if (sanitizedDoc.isPresent()) {
-                Path matchedDoc = findMatchedDocument(root, sanitizedDoc.get(), clientLanguage);
+                Path matchedDoc = findMatchedDocument(root, realRoot, sanitizedDoc.get(), clientLanguage);
                 if (matchedDoc != null && matchedDoc.getParent() != null) {
                     candidates.add(matchedDoc.getParent().resolve(cleaned));
                 }
             }
         }
-        // 2. 尝试客户端语言子目录与 docs 根目录（兼容不带 ../ 的简写路径）
-        if (QuestMarkdownConfig.ENABLE_LANGUAGE_FALLBACK.get() && clientLanguage != null && !clientLanguage.isBlank()) {
-            String lang = clientLanguage.trim().toLowerCase(Locale.ROOT);
-            if (lang.matches("[a-z0-9_\\-]+")) {
+        // 2. 尝试客户端语言子目录、en_us 回退目录与 docs 根目录（与文档查找规则保持一致）
+        if (QuestMarkdownConfig.ENABLE_LANGUAGE_FALLBACK.get()) {
+            String lang = sanitizeLanguageCode(clientLanguage);
+            if (!lang.isEmpty()) {
                 candidates.add(root.resolve(lang).resolve(cleaned));
+            }
+            if (!"en_us".equals(lang)) {
+                candidates.add(root.resolve("en_us").resolve(cleaned));
             }
         }
         candidates.add(root.resolve(cleaned));
@@ -282,13 +284,8 @@ public final class MarkdownDocumentRepository {
                 continue;
             }
             if (Files.isRegularFile(normalized)) {
-                try {
-                    Path realCandidate = normalized.toRealPath();
-                    if (!realCandidate.startsWith(realRoot)) {
-                        escapedRoot = true;
-                        continue;
-                    }
-                } catch (IOException ignored) {
+                if (!isWithinRealRoot(normalized, root, realRoot)) {
+                    escapedRoot = true;
                     continue;
                 }
                 matched = normalized;
@@ -318,11 +315,31 @@ public final class MarkdownDocumentRepository {
         }
     }
 
-    private static Path findMatchedDocument(Path root, String relativeDocPath, String clientLanguage) {
+    private static Path resolveRealRoot(Path root) {
+        try {
+            return root.toRealPath();
+        } catch (IOException ignored) {
+            return root;
+        }
+    }
+
+    // 校验归一化路径及符号链接解析后的真实路径均严格位于 docs 根目录内
+    private static boolean isWithinRealRoot(Path normalized, Path root, Path realRoot) {
+        if (!normalized.startsWith(root)) {
+            return false;
+        }
+        try {
+            return normalized.toRealPath().startsWith(realRoot);
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private static Path findMatchedDocument(Path root, Path realRoot, String relativeDocPath, String clientLanguage) {
         List<Path> candidates = buildCandidates(root, relativeDocPath, clientLanguage);
         for (Path candidate : candidates) {
             Path normalized = candidate.toAbsolutePath().normalize();
-            if (normalized.startsWith(root) && Files.isRegularFile(normalized)) {
+            if (Files.isRegularFile(normalized) && isWithinRealRoot(normalized, root, realRoot)) {
                 return normalized;
             }
         }
@@ -342,22 +359,31 @@ public final class MarkdownDocumentRepository {
         if (!Files.isDirectory(root)) {
             return LoadResult.missing();
         }
+        Path realRoot = resolveRealRoot(root);
 
         String relativePath = sanitized.get();
         List<Path> candidates = buildCandidates(root, relativePath, clientLanguage);
         Path matched = null;
+        boolean escapedRoot = false;
         for (Path candidate : candidates) {
             Path normalized = candidate.toAbsolutePath().normalize();
             if (!normalized.startsWith(root)) {
+                escapedRoot = true;
                 continue;
             }
             if (Files.isRegularFile(normalized)) {
+                if (!isWithinRealRoot(normalized, root, realRoot)) {
+                    escapedRoot = true;
+                    continue;
+                }
                 matched = normalized;
                 break;
             }
         }
         if (matched == null) {
-            return LoadResult.missing();
+            return escapedRoot
+                    ? LoadResult.error("Document path escapes docs root: " + rawDocPath)
+                    : LoadResult.missing();
         }
 
         try {
@@ -373,6 +399,9 @@ public final class MarkdownDocumentRepository {
             }
 
             String content = Files.readString(matched, StandardCharsets.UTF_8);
+            if (content.length() > MAX_SYNC_DOCUMENT_CHARS) {
+                return LoadResult.error("Document exceeds sync character limit (" + content.length() + " > " + MAX_SYNC_DOCUMENT_CHARS + ")");
+            }
             return LoadResult.ok(lastModified, content);
         } catch (IOException exception) {
             QuestMarkdown.LOGGER.error("Failed to read Markdown document {}", matched, exception);
@@ -388,12 +417,20 @@ public final class MarkdownDocumentRepository {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
+        Path realRoot = resolveRealRoot(root);
 
         Set<String> result = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         boolean langFallback = QuestMarkdownConfig.ENABLE_LANGUAGE_FALLBACK.get();
         try (Stream<Path> walk = Files.walk(root, 6)) {
             walk.filter(Files::isRegularFile).forEach(file -> {
-                Path relative = root.relativize(file);
+                if (result.size() >= MAX_LISTED_DOCUMENTS) {
+                    return;
+                }
+                Path normalized = file.toAbsolutePath().normalize();
+                if (!isWithinRealRoot(normalized, root, realRoot)) {
+                    return;
+                }
+                Path relative = root.relativize(normalized);
                 String unixPath = relative.toString().replace('\\', '/');
                 String lower = unixPath.toLowerCase(Locale.ROOT);
                 if (!lower.endsWith(".md") && !lower.endsWith(".markdown")) {
