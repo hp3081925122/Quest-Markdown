@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
 // 客户端本地文档目录图片/GIF 资产缓存：按需向服务端请求，静态图片在后台线程解码后回主线程上传纹理
 public final class ClientAssetCache {
     private static final long REVALIDATE_INTERVAL_MS = 2000L;
+    // 限制单张本地静态图片的最大像素边长，避免超大分辨率图片导致显存或内存异常占用
+    private static final int MAX_STATIC_IMAGE_DIMENSION = 4096;
 
     private static final Map<String, CachedAsset> CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Long> LAST_REQUEST_TIME = new ConcurrentHashMap<>();
@@ -135,9 +137,16 @@ public final class ClientAssetCache {
             RenderedImageCache.RenderOutput decoded;
             try {
                 BufferedImage img = ImageIO.read(new ByteArrayInputStream(data));
-                decoded = img == null
-                        ? RenderedImageCache.RenderOutput.error("Unsupported image format")
-                        : RenderedImageCache.RenderOutput.ok(img, 1.0F);
+                if (img == null) {
+                    decoded = RenderedImageCache.RenderOutput.error("Unsupported image format");
+                } else if (img.getWidth() > MAX_STATIC_IMAGE_DIMENSION || img.getHeight() > MAX_STATIC_IMAGE_DIMENSION) {
+                    decoded = RenderedImageCache.RenderOutput.error(
+                            "Image too large (" + img.getWidth() + "x" + img.getHeight() + " > "
+                                    + MAX_STATIC_IMAGE_DIMENSION + "x" + MAX_STATIC_IMAGE_DIMENSION + ")"
+                    );
+                } else {
+                    decoded = RenderedImageCache.RenderOutput.ok(img, 1.0F);
+                }
             } catch (Exception e) {
                 decoded = RenderedImageCache.RenderOutput.error(e.getMessage());
             }
